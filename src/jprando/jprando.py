@@ -1,21 +1,18 @@
-import random
-
-from jprando.jpmap import entrancerando, jpmap
-from jprando.options.options import JPFlags, QoLFlags
+from jprando.options import options
 from jprando.patches import basepatch, qolpatches
 from jprando.rom import jprom
 
 
-def patch_rom(flags: JPFlags, rom: jprom.JPRom):
+def patch_rom(flags: options.JPFlags, rom: jprom.JPRom):
     """
     Apply the requested patches to the provided JP ROM.
 
     This is the top level function of the randomizer.
     """
-    basepatch.apply_ap_base_patch(rom, flags.player_id, flags.eggs_required)
+    basepatch.apply_ap_base_patch(rom, b"", flags.eggs_required)
     _apply_qol_patches(flags.qol_flags, rom)
 
-def _apply_qol_patches(qol_flags: QoLFlags, rom: jprom.JPRom):
+def _apply_qol_patches(qol_flags: options.QoLFlags, rom: jprom.JPRom):
     """
     Apply the requested quality of life patches.
     """
@@ -35,20 +32,20 @@ def main():
     """
     Test main
     """
-    rom = jprom.JPRom("./jprando/jp-usa.sfc")
-    flags = JPFlags()
-    flags.qol_flags.infinite_ammo = True
-    flags.qol_flags.infinite_lives = True
-    flags.qol_flags.infinite_cattle_prod = True
-    flags.qol_flags.passive_health_regen = True
-    flags.qol_flags.linked_gates = True
+    parser = options.get_arg_parser()
+    args = parser.parse_args()
 
-    map_data: jpmap.MapData = jpmap.get_default_map()
-    rng = random.Random()
-    jpmap.shuffle_map(map_data, rng)
-    entrancerando.apply_entrance_rando(rom, map_data)
-    _apply_qol_patches(flags.qol_flags, rom)
-    rom.write_to_file("./jprando/jp-mod.sfc")
+    flags: options.JPFlags = options.JPFlags()
+    options.to_flag_data(args, flags)
+
+    rom = jprom.JPRom("./jp-usa.sfc")
+    patch_rom(flags, rom)
+    rom.write_to_file("./jp-mod.sfc")
+
+    #map_data: jpmap.MapData = jpmap.get_default_map()
+    #rng = random.Random()
+    #jpmap.shuffle_map(map_data, rng)
+    #entrancerando.apply_entrance_rando(rom, map_data)
 
 
 if __name__ == "__main__":

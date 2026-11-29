@@ -120,7 +120,18 @@ def patch_start_sel_warp(rom: JPRom):
 
     When on the overworld map this will warp the player back to the
     starting position at the park gates.  When used in a building,
-    this will warp the player outside to the building entrance.
+    this will warp the player outside to the building entrance.\
+
+    -- From the game's outdoor main loop
+    8183B3  A9 02          LDA #$02
+    8183B5  C2 20          REP #$20
+    8183B7  22 59 9B 83    JSL $839B59
+    8183BB  22 DA 9A 83    JSL $839ADA
+    8183BF  22 D9 A3 80    JSL $80A3D9 -- Hook here. (ROM addr 0x83BF)
+                                       -- Most controller handling happens in this function
+    8183C3  22 58 B3 80    JSL $80B358
+    8183C7  22 BB A1 83    JSL $83A1BB
+    8183CB  22 E8 F7 80    JSL $80F7E8
     """
     # Check the current raw state of the controller to see if start is pressed
     # then check the new button mask to see if select is pressed
@@ -154,3 +165,15 @@ def patch_start_sel_warp(rom: JPRom):
         "done",
         inst.RTL(),
     ]
+
+    assembled = assemble.assemble(routine)
+    addr = rom.reserve(len(assembled))
+    rom.write(addr, assembled)
+
+    hook_addr: int = 0x83BF
+    hook: assemble.ASMList = [
+        inst.JSL(0x80A3D9, am.LNG),
+        inst.JSL(rom.to_cpu_addr(addr), am.LNG),
+        inst.RTL(),
+    ]
+    rom.write(hook_addr, assemble.assemble(hook))

@@ -86,7 +86,7 @@ class Location(StrEnum):
 
     # North Utility Shed
     NORTH_UTILITY_SHED_BATTERY = auto()
-    # TOOD: Add nerve gas pickup when implemented
+    # TODO: Add nerve gas pickup when implemented
 
     # Visitor Center
     ALAN_GRANT_ID_CARD = auto()
@@ -251,9 +251,8 @@ class ExitCoords:
     """
     Table entry for the coordinate exit table.
     Holds the X and Y coords used when taking a building exit to the overworld.
-    TODO: Figure out what Z is
-          It's included here since it's part of the table entry, but I'm not
-          actually sure what the value is used for yet.
+    Z appears to be the height of the player. 0x0800 for ground level, 0x4000
+    for elevated entrances like the raptor pen or secret area.
     """
     x: int
     y: int
@@ -275,6 +274,7 @@ class DoorData:
     coords: ExitCoords
 
 # Table mapping map IDs to their coordinate table index.
+# Skip alternate raptor nest maps (8 and 10)
 COORD_IDX_TABLE: dict[MapId, int] = {
     MapId.NORTH_UTILITY_SHED_ENTRY_LEVEL: 0,
     MapId.RAPTOR_PEN_ENTRY_LEVEL: 1,
@@ -284,9 +284,7 @@ COORD_IDX_TABLE: dict[MapId, int] = {
     MapId.NUBLAR_UTILITY_SHED_ENTRY_LEVEL: 5,
     MapId.SHIP_ENTRY_LEVEL: 6,
     MapId.RAPTOR_NEST_NORTH_ENTRANCE: 7,
-    # MapId.RAPTOR_NEST_NORTH_ENTRANCE: 8, # Alternate data
     MapId.RAPTOR_NEST_EAST_ENTRANCE: 9,
-    # MapId.RAPTOR_NEST_SOUTH_ENTRANCE: 10, # Alternate data
     MapId.SECRET_LEVEL: 11
 }
 

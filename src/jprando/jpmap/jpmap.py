@@ -51,18 +51,22 @@ class MapNode:
 class ConnectorType(StrEnum):
     """
     Defines the various types of connectors.
+
+    BUILDING:
+        Used for external building doors that transition between indoor
+        and outdoor areas
+
+    ELEVATOR:
+        Used for elevator type connectors in buildings
+
+    STATIC:
+        Static region connector that never gets shuffled
+        Could be something like a dark room requiring a battery or
+        a door that requires a keycard or event flag to unlock or a
+        logical overworld region connector.
     """
-    # Used for external building doors that transition between indoor
-    # and outdoor areas
     BUILDING = auto()
-
-    # Used for elevator type connectors in buildings
     ELEVATOR = auto()
-
-    # Static region connector that never gets shuffled
-    # Could be something like a dark room requiring a battery or
-    # a door that requires a keycard or event flag to unlock or a
-    # logical overworld region connector.
     STATIC = auto()
 
 @dataclass
@@ -863,7 +867,9 @@ def _shuffle_map(map_data: MapData, rng: random.Random):
     """
     Shuffle a map.
 
-    Only shuffled the external building entrances.
+    NOTE: Only shuffles the external building entrances.
+          Elevator shuffle may eventually be implemented depending on
+          how well received basic overworld shuffle is.
     """
     outdoor_regions: list[JPRegion] = [
         JPRegion.OW_SOUTH_REGION,
@@ -939,6 +945,11 @@ def validate_map(map_data: MapData) -> bool:
 
     This routine will walk the map and ensure that all regions are
     accessible given the map layout and item placement.
+
+    NOTE: Due to the way events and treasure locations are defined, 100% region
+          traversal also guarantees 100% item collection.  Items and events are
+          unconditionally awarded on entering a region as none have their own
+          access rules.
     """
     return len(sweep_map(map_data, []).unreachable_nodes) == 0
 
