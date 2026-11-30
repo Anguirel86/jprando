@@ -1,9 +1,12 @@
+from random import Random
+
+from jprando.jpmap import entrancerando, jpmap
 from jprando.options import options
 from jprando.patches import basepatch, qolpatches
 from jprando.rom import jprom
 
 
-def patch_rom(flags: options.JPFlags, rom: jprom.JPRom):
+def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
     """
     Apply the requested patches to the provided JP ROM.
 
@@ -11,6 +14,9 @@ def patch_rom(flags: options.JPFlags, rom: jprom.JPRom):
     """
     basepatch.apply_ap_base_patch(rom, b"", flags.eggs_required)
     _apply_qol_patches(flags.qol_flags, rom)
+
+    if flags.entrance_rando:
+        _apply_entrance_rando(rom, rng)
 
 def _apply_qol_patches(qol_flags: options.QoLFlags, rom: jprom.JPRom):
     """
@@ -26,27 +32,47 @@ def _apply_qol_patches(qol_flags: options.QoLFlags, rom: jprom.JPRom):
         qolpatches.patch_infinite_ammo(rom)
     if qol_flags.linked_gates:
         qolpatches.patch_gates_open_together(rom)
+    if qol_flags.warp_home:
+        qolpatches.patch_start_sel_warp(rom)
 
+def _apply_entrance_rando(rom: jprom.JPRom, rng: Random):
+    """
+    Randomize the map and apply entrance rando to the ROM.
+    """
+    map_data: jpmap.MapData = jpmap.get_default_map()
+    jpmap.shuffle_map(map_data, rng)
+    entrancerando.apply_entrance_rando(rom, map_data)
 
 def main():
     """
-    Test main
+    Randomizer main function
     """
+    # Parse user args
     parser = options.get_arg_parser()
     args = parser.parse_args()
 
+    # Convert user args to internal flag types
     flags: options.JPFlags = options.JPFlags()
     options.to_flag_data(args, flags)
 
-    rom = jprom.JPRom("./jp-usa.sfc")
-    patch_rom(flags, rom)
-    rom.write_to_file("./jp-mod.sfc")
+    # Validate input/output files
+    if args.input_file is None:
+        raise options.OptionsException("You must supply an input ROM file via --input-file <path>")
+    if args.output_file is None:
+        raise options.OptionsException("You must supply an output file via --output-file <path>")
 
-    #map_data: jpmap.MapData = jpmap.get_default_map()
-    #rng = random.Random()
-    #jpmap.shuffle_map(map_data, rng)
-    #entrancerando.apply_entrance_rando(rom, map_data)
+    # Create seeded RNG
+    if args.seed is not None:
+        rng = Random(args.seed)
+    else:
+        rng = Random()
 
+    print("Generating game...")
+    rom = jprom.JPRom(args.input_file)
+    patch_rom(flags, rom, rng)
+    print(f"Writing output ROM to {args.output_file}...")
+    rom.write_to_file(args.output_file)
+    print("Done. Welcome to Jurassic Park!")
 
 if __name__ == "__main__":
     main()

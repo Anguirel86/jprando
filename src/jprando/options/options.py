@@ -1,30 +1,14 @@
 import argparse
 import io
 import tomllib
-from dataclasses import Field, dataclass, field, fields
+from dataclasses import Field, dataclass, field, fields, is_dataclass
 from enum import Enum, auto
 from pathlib import Path
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Protocol, get_type_hints
 
 
 class OptionsException(Exception):
     pass
-
-# Help text strings for args
-_help_text_strings: dict[str, str] = {
-    # Main args
-    "eggs-required": "Number of raptor eggs required to beat the game",
-    "entrance-rando": "Apply overworld entrance randomization",
-    "multiworld": "Apply Archipelago multiworld patches",
-
-    # QoL args
-    "passive-health-regen": "Enable slow, passoive health regen",
-    "infinite-lives": "Grant infinite lives, no game overs",
-    "infinite-cattle-prod": "Cattle prod battery never runs out",
-    "infinite-ammo": "Primary and secondary weapons never run out of ammo",
-    "linked-gates": "Opening one overworld gate opens them all",
-    "warp-home": "Hold start and press select to warp back to the start or to the building entrance when inside"
-}
 
 class TimMode(Enum):
     """
@@ -49,12 +33,30 @@ class QoLFlags:
     """
     Quality of life options
     """
-    passive_health_regen: bool = False
-    infinite_lives: bool = False
-    infinite_cattle_prod: bool = False
-    infinite_ammo: bool = False
-    linked_gates: bool = False
-    warp_home:bool = False
+    passive_health_regen: bool = field(
+        default=False,
+        metadata={"help": "Enable slow, passive health regen"}
+    )
+    infinite_lives: bool = field(
+        default=False,
+        metadata={"help": "Grant infinite lives, no game overs"}
+    )
+    infinite_cattle_prod: bool = field(
+        default=False,
+        metadata={"help": "Cattle prod battery never runs out"}
+    )
+    infinite_ammo: bool = field(
+        default=False,
+        metadata={"help": "Primary and secondary weapons never run out of ammo"}
+    )
+    linked_gates: bool = field(
+        default=False,
+        metadata={"help": "Opening one overworld gate opens them all"}
+    )
+    warp_home:bool = field(
+        default=False,
+        metadata={"help": "Hold start and press select to warp back to the start or to the building entrance when inside"}
+    )
 
     def validate(self) -> bool:
         # All bools, nothing to validate
@@ -67,9 +69,22 @@ class JPFlags:
 
     NOTE: All option (field) names must be unique across all subgroups
     """
-    eggs_required: int = 18
-    entrance_rando: bool = False
-    multiworld: bool = False
+    eggs_required: int = field(
+            default=18,
+            metadata={
+                "help": "Number of raptor eggs required to beat the game",
+                "min": 0,
+                "max": 18
+            },
+        )
+    entrance_rando: bool = field(
+        default=False,
+        metadata={"help":"Apply overworld entrance randomization"}
+    )
+    multiworld: bool = field(
+        default=False,
+        metadata={"help":"Apply Archipelago multiworld patches"}
+    )
     qol_flags: QoLFlags = field(default_factory=QoLFlags)
 
     def validate(self) -> bool:
@@ -77,11 +92,12 @@ class JPFlags:
         Validate user settings.
         """
         # The only setting that actually need validation is the egg count.
+        # TODO: Switch this to use the field metadata
         if  self.eggs_required < 0 or self.eggs_required > 18:
             raise OptionsException(f"Invalid egg count ({self.eggs_required}). Valid values: [0 - 18]")
         return True
 
-class OptionDataclassInstance(Protocol):
+class OptionDataclassType(Protocol):
     """
     Protocol for typehinting options dataclasses
     """
@@ -96,68 +112,125 @@ def get_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Jurassic Park (SNES) Randomizer")
 
     # Start with the options that aren't part of the JPFlags object
-    parser.add_argument("--input-file", help="Path for the vanilla input ROM file")
-    parser.add_argument("--output-file", help="Path for the modified output ROM file")
-    parser.add_argument("--settings-file", help="Path for a TOML settings file")
+    parser.add_argument("--input-file", help="Path for the vanilla input ROM file", type=str)
+    parser.add_argument("--output-file", help="Path for the modified output ROM file", type=str)
+    parser.add_argument("--settings-file", help="Path for a TOML settings file", type=str)
+    parser.add_argument("--seed", help="RNG seed value", type=str)
 
-    def _build_args(parser: argparse.ArgumentParser, obj: OptionDataclassInstance):
+    def _build_args(parser: argparse.ArgumentParser, obj: OptionDataclassType):
         """
         Extract arguments from the given dataclass and set them in the
         provided ArgumentParser instance.
         """
+        hints = get_type_hints(type(obj))
+
         for f in fields(obj):
             name = f.name.replace("_", "-")
-            help_text = _help_text_strings.get(name, "")
-            if f.type is int:
-                parser.add_argument(f"--{name}", help=help_text, default=f.default)
-            elif f.type is bool:
-                parser.add_argument(f"--{name}", help=help_text, action="store_true", default=None)
+            help_text = f.metadata.get("help", "")
+            field_type = hints[f.name]
+
+            if field_type is int:
+                parser.add_argument(f"--{name}", help=help_text, type=int, default=argparse.SUPPRESS)
+            elif field_type is bool:
+                parser.add_argument(f"--{name}", help=help_text, action="store_true", default=argparse.SUPPRESS)
+            elif isinstance(f.default, Enum):
+                parser.add_argument(
+                    f"--{name}",
+                    default=argparse.SUPPRESS,
+                    choices=[e.name.lower() for e in type(f.default)]
+                )
             else:
                 _build_args(parser, getattr(obj, f.name))
 
     _build_args(parser, JPFlags())
     return parser
 
-def _extract_args(obj: OptionDataclassInstance, settings: dict):
+def _extract_args(obj: OptionDataclassType, settings: dict):
     """
     Loop over fields in the object and try to extract the argument/setting
     data from the settings dictionary.
     """
+    hints = get_type_hints(type(obj))
+
     for f in fields(obj):
-        if f.type is int or f.type is bool:
+        field_type = hints[f.name]
+        if field_type is int or field_type is bool:
             # TODO: Handle non int/bool values (enum choice, etc.)
            if f.name in settings:
-               setattr(obj, f.name, f.type(settings[f.name]))
+               setattr(obj, f.name, field_type(settings[f.name]))
+        elif isinstance(f.default, Enum):
+            if f.name in settings:
+                enum_type = type(f.default)
+                setattr(obj, f.name, enum_type[settings[f.name].upper()])
         else:
             _extract_args(getattr(obj, f.name), settings)
 
     obj.validate()
 
-def to_flag_data(arg_namespace: argparse.Namespace, flags: JPFlags):
+def _get_option_names(obj: OptionDataclassType) -> set[str]:
+    """
+    Get a set containing all option names. This is used to detect
+    invalid fields in the input settings.
+    """
+    names = set()
+
+    hints = get_type_hints(type(obj))
+    for f in fields(obj):
+        field_type = hints[f.name]
+        if is_dataclass(field_type):
+            names.update(_get_option_names(getattr(obj, f.name)))
+        elif field_type in (int, bool) or isinstance(f.default, Enum):
+            names.add(f.name)
+
+    return names
+
+def _validate_settings(obj: OptionDataclassType, settings: dict):
+    valid_names = _get_option_names(obj)
+
+    # These are not part of the dataclasses, but are valid
+    # options for the rando
+    valid_names.update(["input_file", "output_file", "settings_file", "seed"])
+
+    for name in settings:
+        if name not in valid_names:
+            raise OptionsException(f"Unknown option: {name}")
+
+def to_flag_data(args: argparse.Namespace, flags: JPFlags):
     """
     Build a JPFlags object from the argparse namespace.
-    """
-    arg_data = vars(arg_namespace)
-    _extract_args(flags, arg_data)
 
-def parse_settings_file(file_path: str | Path) -> JPFlags:
+    Order or argument precedence is:
+        - Command line
+        - Settings file
+        - Defaults
+    """
+    if hasattr(args, "settings_file"):
+        parse_settings_file(args.settings_file, flags)
+
+    arg_vars = vars(args)
+    _extract_args(flags, arg_vars)
+    _validate_settings(flags, arg_vars)
+
+def parse_settings_file(file_path: str | Path, flags: JPFlags):
     """
     Parse a settings file into JP flags.
 
     Settings files use TOML format to specify game arguments.
+
+    NOTE: TOML fields are intentionally flattened for simplicity.  This means
+          that sub-objects in the flags can't re-use names. This is worth it
+          so that user's don't have to worry about toml sub-sections.
     """
     with open(file_path, "r", encoding="utf-8") as file:
         buffer = io.StringIO(file.read())
-        return parse_settings_file_data(buffer)
+        parse_settings_file_data(buffer, flags)
 
-def parse_settings_file_data(file_data: io.StringIO) -> JPFlags:
+def parse_settings_file_data(file_data: io.StringIO, flags: JPFlags):
     """
     Parse data from a settings file into JPFlags
 
-    Settings are specified in TOML format, stored in a StrinIO.
+    Settings are specified in TOML format, stored in a StringIO.
     """
-    flags: JPFlags = JPFlags()
     settings = tomllib.loads(file_data.getvalue())
     _extract_args(flags, settings)
-
-    return flags
+    _validate_settings(flags, settings)

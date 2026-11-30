@@ -34,17 +34,12 @@ class TestGetArgParser(unittest.TestCase):
         self.assertTrue(args.multiworld)
         self.assertTrue(args.infinite_ammo)
 
-    def test_boolean_arguments_default_to_false(self):
+    def test_boolean_arguments_default_to_none(self):
         args = self.parser.parse_args([])
 
-        self.assertFalse(args.entrance_rando)
-        self.assertFalse(args.multiworld)
-        self.assertFalse(args.infinite_ammo)
-
-    def test_integer_argument_has_default(self):
-        args = self.parser.parse_args([])
-
-        self.assertEqual(args.eggs_required, 18)
+        self.assertFalse(hasattr(args, "entrance_rando"))
+        self.assertFalse(hasattr(args, "multiworld"))
+        self.assertFalse(hasattr(args, "infinite_ammo"))
 
     def test_nested_dataclass_arguments_are_available(self):
         args = self.parser.parse_args([
@@ -124,7 +119,8 @@ class TestParseSettingsFileData(unittest.TestCase):
 eggs_required = 0
 """)
 
-        flags = parse_settings_file_data(data)
+        flags = JPFlags()
+        parse_settings_file_data(data, flags)
 
         self.assertEqual(flags.eggs_required, 0)
 
@@ -133,8 +129,8 @@ eggs_required = 0
 entrance_rando = true
 multiworld = true
 """)
-
-        flags = parse_settings_file_data(data)
+        flags = JPFlags()
+        parse_settings_file_data(data, flags)
 
         self.assertTrue(flags.entrance_rando)
         self.assertTrue(flags.multiworld)
@@ -147,7 +143,8 @@ infinite_ammo = true
 warp_home = true
 """)
 
-        flags = parse_settings_file_data(data)
+        flags = JPFlags()
+        parse_settings_file_data(data, flags)
 
         self.assertTrue(flags.qol_flags.passive_health_regen)
         self.assertTrue(flags.qol_flags.infinite_lives)
@@ -157,7 +154,8 @@ warp_home = true
     def test_empty_settings_use_defaults(self):
         data = io.StringIO("")
 
-        flags = parse_settings_file_data(data)
+        flags = JPFlags()
+        parse_settings_file_data(data, flags)
 
         self.assertEqual(flags, JPFlags())
 
@@ -166,7 +164,8 @@ warp_home = true
 eggs_required =10
 """)
 
-        flags = parse_settings_file_data(data)
+        flags = JPFlags()
+        parse_settings_file_data(data, flags)
 
         self.assertEqual(flags.eggs_required, 10)
         self.assertFalse(flags.entrance_rando)
@@ -185,7 +184,8 @@ class TestParseSettingsFile(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            flags = parse_settings_file(settings_path)
+            flags = JPFlags()
+            parse_settings_file(settings_path, flags)
 
             self.assertEqual(flags.eggs_required, 10)
             self.assertTrue(flags.entrance_rando)
@@ -194,8 +194,40 @@ class TestParseSettingsFile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             settings_path = Path(temp_dir) / "missing.toml"
 
+            flags = JPFlags()
             with self.assertRaises(FileNotFoundError):
-                parse_settings_file(settings_path)
+                parse_settings_file(settings_path, flags)
+
+
+class TestOptionPrecedence(unittest.TestCase):
+
+    def setUp(self):
+        self.parser = get_arg_parser()
+
+    def test_cli_overrides_file(self):
+        data = io.StringIO("""
+eggs_required = 10
+infinite_ammo = false
+entrance_rando = true
+""")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            settings_path = Path(temp_dir) / "settings.toml"
+
+            settings_path.write_text(data.getvalue(), encoding="utf-8")
+
+            args = self.parser.parse_args([
+                "--settings-file", f"{settings_path}",
+                "--eggs-required", "5",
+                "--infinite-ammo",
+            ])
+
+            flags = JPFlags()
+            to_flag_data(args, flags)
+
+            self.assertEqual(flags.eggs_required, 5)
+            self.assertTrue(flags.qol_flags.infinite_ammo)
+            self.assertTrue(flags.entrance_rando)
 
 
 if __name__ == "__main__":
