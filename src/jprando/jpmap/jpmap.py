@@ -647,14 +647,14 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             nodes[JPRegion.SHIP_B1],
             nodes[JPRegion.SHIP_B1_DARK_ROOM],
             _REVERSIBLE,
-            _NULL_ACCESS_RULE),
+            [[Battery.SHIP]]),
         # Sublevel 2
         Connector("Ship B2 Computer",
             ConnectorType.STATIC,
             nodes[JPRegion.SHIP_B2],
             nodes[JPRegion.SHIP_B2_COMPUTER],
             _REVERSIBLE,
-            _NULL_ACCESS_RULE),
+            [[Event.SECURITY_LEVEL_1]]),
         Connector("Ship B2 Back",
             ConnectorType.STATIC,
             nodes[JPRegion.SHIP_B2],
@@ -830,9 +830,13 @@ def sweep_map(map_data: MapData, start_inven: Rewards) -> SweepResults:
         visited[curr] = True
 
         # Check the reachable but locked connectors again
+        unchecked_entrances = []
         for entrance in con_reachable:
             if _can_access(entrance.rules, inven) and not_seen(entrance.to_node):
                 queue.append(entrance.to_node)
+            else:
+                unchecked_entrances.append(entrance)
+        con_reachable = unchecked_entrances
 
         # Add new reachable nodes from the current node
         for entrance in curr.exits:

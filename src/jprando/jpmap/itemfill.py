@@ -96,7 +96,7 @@ class AssumedItemFill:
             empty_locs = [x for x in results.reachable_locations if map_data.treasure_map[x] is None]
             if not empty_locs:
                 # This layout is invalid - No available locations to place the item
-                break
+                return False
 
             # Choose a random location from the list and place the item
             loc = rng.choice(empty_locs)

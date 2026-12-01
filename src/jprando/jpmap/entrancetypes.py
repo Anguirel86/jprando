@@ -117,7 +117,7 @@ class JPRegion(StrEnum):
     ### Building regions in the OW south region
     # - Nublar Utility Shed
     NUBLAR_UTILITY_SHED_ENTRY = "Nublar Utility Shed Entry Level"
-    NUBLAR_UTILITY_SHED_B1 = "Nublar Utiliy Shed Sublevel"
+    NUBLAR_UTILITY_SHED_B1 = "Nublar Utility Shed Sublevel"
     NUBLAR_UTILITY_SHED_B1_LOCKED_ROOM = "Nublar Utility Shed Sublevel Locked Room"
 
     ### Building regions in OW central region

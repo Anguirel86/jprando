@@ -136,6 +136,9 @@ def patch_start_sel_warp(rom: JPRom):
     # Check the current raw state of the controller to see if start is pressed
     # then check the new button mask to see if select is pressed
     routine: assemble.ASMList = [
+        # Call the bit we're replacing with the hook
+        inst.JSL(0x80A3D9, am.LNG),
+
         # Check if start is being pressed
         inst.LDA(0x7E0AEF, am.LNG),
         inst.AND(0x1000, am.IMM16),
@@ -172,8 +175,6 @@ def patch_start_sel_warp(rom: JPRom):
 
     hook_addr: int = 0x83BF
     hook: assemble.ASMList = [
-        inst.JSL(0x80A3D9, am.LNG),
         inst.JSL(rom.to_cpu_addr(addr), am.LNG),
-        inst.RTL(),
     ]
     rom.write(hook_addr, assemble.assemble(hook))

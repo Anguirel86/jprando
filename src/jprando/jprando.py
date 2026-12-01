@@ -6,6 +6,9 @@ from jprando.patches import basepatch, qolpatches
 from jprando.rom import jprom
 
 
+class JPRandoException(Exception):
+    pass
+
 def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
     """
     Apply the requested patches to the provided JP ROM.
@@ -40,7 +43,11 @@ def _apply_entrance_rando(rom: jprom.JPRom, rng: Random):
     Randomize the map and apply entrance rando to the ROM.
     """
     map_data: jpmap.MapData = jpmap.get_default_map()
-    jpmap.shuffle_map(map_data, rng)
+    if not jpmap.shuffle_map(map_data, rng):
+        # TODO: Additional diagnostic data
+        #       This should be rare to the point of near impossibility
+        #       based on testing across hundreds of thousands of seeds
+        raise JPRandoException("Map generation failed")
     entrancerando.apply_entrance_rando(rom, map_data)
 
 def main():

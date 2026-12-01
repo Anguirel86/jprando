@@ -1,0 +1,27 @@
+# Number of raptor eggs required to beat the game
+eggs_required = 18
+
+# Apply overworld entrance randomization
+entrance_rando = false
+
+# Apply Archipelago multiworld patches
+multiworld = false
+
+# Enable slow, passive health regen
+passive_health_regen = false
+
+# Grant infinite lives, no game overs
+infinite_lives = false
+
+# Cattle prod battery never runs out
+infinite_cattle_prod = false
+
+# Primary and secondary weapons never run out of ammo
+infinite_ammo = false
+
+# Opening one overworld gate opens them all
+linked_gates = false
+
+# Hold start and press select to warp back to the start or to the building entrance when inside
+warp_home = false
+

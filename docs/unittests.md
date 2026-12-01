@@ -1,6 +1,6 @@
 # Unit tests in Jurassic Park
 
-A number of the randomizer's packages have have automated unit tests.  These are implemented using the built-in unittest module and can be run through either unittest or pytest.
+A number of the randomizer's packages have automated unit tests.  These are implemented using the built-in unittest module and can be run through either unittest or pytest.
 
 ## Installing pytest
 
@@ -10,14 +10,14 @@ If using pytest as the test runner, pytest will need to be installed. `pip insta
 
 The following commands will detail how to run unit tests.
 
-### Runn all unit tests
+### Run all unit tests
 From the top level of the repo, run:
 
-`pytest test/`
+`pytest tests/`
 
 For verbose output, run:
 
-`pytest test/ -v`
+`pytest tests/ -v`
 
 ### Run  specific unit tests
 Individual unit tests or unit test files/classes can be run with the following commands. Using the ItemFillIntegrationTests as an example:

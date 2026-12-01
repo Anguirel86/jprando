@@ -234,3 +234,50 @@ def parse_settings_file_data(file_data: io.StringIO, flags: JPFlags):
     settings = tomllib.loads(file_data.getvalue())
     _extract_args(flags, settings)
     _validate_settings(flags, settings)
+
+def create_default_settings_file():
+    """
+    Helper utility to generate a default toml settings file from the rando options.
+
+    Manually write the toml fields and help text.  The settings data is simple enough
+    that introducing a new dependency on a toml writer just for this small utility is
+    kind of a waste.
+    """
+    buffer = io.StringIO()
+
+    def _get_options_data(obj: OptionDataclassType):
+        """
+        Get the options data from the dataclass and write it to the buffer in toml format.
+        """
+        hints = get_type_hints(type(obj))
+
+        for f in fields(obj):
+            help_text = f.metadata.get("help", "")
+            field_type = hints[f.name]
+
+            if field_type is int:
+                buffer.write(f"# {help_text}\n")
+                buffer.write(f"{f.name} = {f.default}\n\n")
+            elif field_type is bool:
+                buffer.write(f"# {help_text}\n")
+                buffer.write(f"{f.name} = {str(f.default).lower()}\n\n")
+            elif isinstance(f.default, Enum):
+                buffer.write(f"# {help_text}\n")
+                buffer.write(f"{f.name} = {f.default}\n\n")
+            else:
+                _get_options_data(getattr(obj, f.name))
+
+    flags = JPFlags()
+    _get_options_data(flags)
+    with open("./settings.toml", "w") as file:
+        file.write(buffer.getvalue())
+
+def main():
+    """
+    Small helper main.  Eventually this could move into a tool or utility
+    outside of this file.
+    """
+    create_default_settings_file()
+
+if __name__ == "__main__":
+    main()
