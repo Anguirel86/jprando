@@ -6,6 +6,7 @@ class FSBlock:
     """
     Represents a block of free space in the JP ROM
     """
+
     start: int
     end: int
 
@@ -21,8 +22,10 @@ class FSBlock:
     def __lt__(self, other) -> bool:
         return self.start < other.start
 
+
 class FreeSpaceException(Exception):
     pass
+
 
 class FreeSpaceManager:
     """
@@ -68,7 +71,8 @@ class FreeSpaceManager:
             if start <= block.end and end >= block.start:
                 raise FreeSpaceException(
                     f"Marked range [{hex(start)}, {hex(end)}]"
-                    f" overlaps existing free space at [{hex(block.start)}, {hex(block.end)}]")
+                    f" overlaps existing free space at [{hex(block.start)}, {hex(block.end)}]"
+                )
 
             # Adjacent check - Blocks must be in the same bank
             if (start >> 15) == (block.start >> 15):
@@ -158,7 +162,7 @@ class FreeSpaceManager:
             block.end -= size
         else:
             # The block is being split in 2
-            block1 = FSBlock(block.start, addr -1)
+            block1 = FSBlock(block.start, addr - 1)
             block2 = FSBlock(end + 1, block.end)
             self.free_blocks.extend([block1, block2])
             self.free_blocks.remove(block)

@@ -17,7 +17,6 @@ from jprando.options.options import (
 
 
 class TestGetArgParser(unittest.TestCase):
-
     def setUp(self):
         self.parser = get_arg_parser()
 
@@ -27,11 +26,13 @@ class TestGetArgParser(unittest.TestCase):
         self.assertEqual(int(args.eggs_required), 5)
 
     def test_parser_accepts_boolean_arguments(self):
-        args = self.parser.parse_args([
-            "--entrance-rando",
-            "--multiworld",
-            "--infinite-ammo",
-        ])
+        args = self.parser.parse_args(
+            [
+                "--entrance-rando",
+                "--multiworld",
+                "--infinite-ammo",
+            ]
+        )
 
         self.assertTrue(args.entrance_rando)
         self.assertTrue(args.multiworld)
@@ -45,11 +46,13 @@ class TestGetArgParser(unittest.TestCase):
         self.assertFalse(hasattr(args, "infinite_ammo"))
 
     def test_nested_dataclass_arguments_are_available(self):
-        args = self.parser.parse_args([
-            "--passive-health-regen",
-            "--infinite-lives",
-            "--warp-home",
-        ])
+        args = self.parser.parse_args(
+            [
+                "--passive-health-regen",
+                "--infinite-lives",
+                "--warp-home",
+            ]
+        )
 
         self.assertTrue(args.passive_health_regen)
         self.assertTrue(args.infinite_lives)
@@ -57,7 +60,6 @@ class TestGetArgParser(unittest.TestCase):
 
 
 class TestToFlagData(unittest.TestCase):
-
     def test_extracts_integer_argument(self):
         namespace = argparse.Namespace(eggs_required=7)
 
@@ -116,7 +118,6 @@ class TestToFlagData(unittest.TestCase):
 
 
 class TestParseSettingsFileData(unittest.TestCase):
-
     def test_parses_integer_setting(self):
         data = io.StringIO("""
 eggs_required = 0
@@ -177,7 +178,6 @@ eggs_required =10
 
 
 class TestParseSettingsFile(unittest.TestCase):
-
     def test_reads_settings_from_file(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             settings_path = Path(temp_dir) / "settings.toml"
@@ -203,7 +203,6 @@ class TestParseSettingsFile(unittest.TestCase):
 
 
 class TestOptionPrecedence(unittest.TestCase):
-
     def setUp(self):
         self.parser = get_arg_parser()
 
@@ -219,11 +218,15 @@ entrance_rando = true
 
             settings_path.write_text(data.getvalue(), encoding="utf-8")
 
-            args = self.parser.parse_args([
-                "--settings-file", f"{settings_path}",
-                "--eggs-required", "5",
-                "--infinite-ammo",
-            ])
+            args = self.parser.parse_args(
+                [
+                    "--settings-file",
+                    f"{settings_path}",
+                    "--eggs-required",
+                    "5",
+                    "--infinite-ammo",
+                ]
+            )
 
             flags = JPFlags()
             to_flag_data(args, flags)
@@ -234,68 +237,70 @@ entrance_rando = true
 
 
 class TestExtractArgsValidation(unittest.TestCase):
-  """Tests for type checking, enum parsing, and validation in _extract_args."""
+    """Tests for type checking, enum parsing, and validation in _extract_args."""
 
-  def test_rejects_bool_for_integer_field(self):
-    # bool is a subclass of int in Python; verify it is rejected for int fields
-    data = io.StringIO("eggs_required = true\n")
-    flags = JPFlags()
+    def test_rejects_bool_for_integer_field(self):
+        # bool is a subclass of int in Python; verify it is rejected for int fields
+        data = io.StringIO("eggs_required = true\n")
+        flags = JPFlags()
 
-    with self.assertRaises(OptionsException):
-      parse_settings_file_data(data, flags)
+        with self.assertRaises(OptionsException):
+            parse_settings_file_data(data, flags)
 
-  def test_rejects_string_for_integer_field(self):
-    data = io.StringIO('eggs_required = "10"\n')
-    flags = JPFlags()
+    def test_rejects_string_for_integer_field(self):
+        data = io.StringIO('eggs_required = "10"\n')
+        flags = JPFlags()
 
-    with self.assertRaises(OptionsException):
-      parse_settings_file_data(data, flags)
+        with self.assertRaises(OptionsException):
+            parse_settings_file_data(data, flags)
 
-  def test_rejects_integer_for_boolean_field(self):
-    data = io.StringIO("entrance_rando = 1\n")
-    flags = JPFlags()
+    def test_rejects_integer_for_boolean_field(self):
+        data = io.StringIO("entrance_rando = 1\n")
+        flags = JPFlags()
 
-    with self.assertRaises(OptionsException):
-      parse_settings_file_data(data, flags)
+        with self.assertRaises(OptionsException):
+            parse_settings_file_data(data, flags)
 
-  def test_rejects_string_for_boolean_field(self):
-    data = io.StringIO('entrance_rando = "true"\n')
-    flags = JPFlags()
+    def test_rejects_string_for_boolean_field(self):
+        data = io.StringIO('entrance_rando = "true"\n')
+        flags = JPFlags()
 
-    with self.assertRaises(OptionsException):
-      parse_settings_file_data(data, flags)
+        with self.assertRaises(OptionsException):
+            parse_settings_file_data(data, flags)
 
-  def test_rejects_invalid_nested_boolean_field(self):
-    data = io.StringIO('infinite_ammo = "yes"\n')
-    flags = JPFlags()
+    def test_rejects_invalid_nested_boolean_field(self):
+        data = io.StringIO('infinite_ammo = "yes"\n')
+        flags = JPFlags()
 
-    with self.assertRaises(OptionsException):
-      parse_settings_file_data(data, flags)
+        with self.assertRaises(OptionsException):
+            parse_settings_file_data(data, flags)
 
-  def test_rejects_unknown_option_in_settings(self):
-    data = io.StringIO("not_a_real_option = true\n")
-    flags = JPFlags()
+    def test_rejects_unknown_option_in_settings(self):
+        data = io.StringIO("not_a_real_option = true\n")
+        flags = JPFlags()
 
-    with self.assertRaises(OptionsException):
-      parse_settings_file_data(data, flags)
+        with self.assertRaises(OptionsException):
+            parse_settings_file_data(data, flags)
 
-  def test_runs_dataclass_validation_on_out_of_range_eggs(self):
-    data = io.StringIO("eggs_required = 99\n")
-    flags = JPFlags()
+    def test_runs_dataclass_validation_on_out_of_range_eggs(self):
+        data = io.StringIO("eggs_required = 99\n")
+        flags = JPFlags()
 
-    with self.assertRaises(OptionsException):
-      parse_settings_file_data(data, flags)
+        with self.assertRaises(OptionsException):
+            parse_settings_file_data(data, flags)
 
-  def test_rejects_unsupported_field_type(self):
-    @dataclass
-    class UnsupportedFlags:
-      unsupported_field: float = 1.5
+    def test_rejects_unsupported_field_type(self):
+        @dataclass
+        class UnsupportedFlags:
+            unsupported_field: float = 1.5
 
-      def validate(self) -> bool:
-        return True
+            def validate(self) -> bool:
+                return True
 
-    flags = UnsupportedFlags()
-    with self.assertRaises(OptionsException):
-      _extract_args(flags, {"unsupported_field": 2.5})
+        flags = UnsupportedFlags()
+        with self.assertRaises(OptionsException):
+            _extract_args(flags, {"unsupported_field": 2.5})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ from jprando.rom.symbolregistry import SymbolRegistry
 class JPRomException(Exception):
     pass
 
+
 class JPRom:
     """
     Manage the data for the Jurassic Park ROM image.
@@ -171,11 +172,9 @@ class JPRom:
         checksum = (sum_first_2mb + sum_mirror_new_banks) & 0xFFFF
         complement = checksum ^ 0xFFFF
 
-        self.write(0x7FDE, checksum.to_bytes(
-            2, byteorder="little", signed=False))
-        self.write(0x7FDC, complement.to_bytes(
-            2, byteorder="little", signed=False))
+        self.write(0x7FDE, checksum.to_bytes(2, byteorder="little", signed=False))
+        self.write(0x7FDC, complement.to_bytes(2, byteorder="little", signed=False))
 
         # Write file
-        with open(file_name, 'wb') as f:
+        with open(file_name, "wb") as f:
             f.write(self._rom_buf.getbuffer())

@@ -5,6 +5,7 @@ from enum import Enum, auto
 class SymbolException(Exception):
     pass
 
+
 class SymbolType(Enum):
     DATA = auto()
     PATCH = auto()
@@ -13,15 +14,18 @@ class SymbolType(Enum):
     TILESET = auto()
     TILEMAP = auto()
 
+
 @dataclass
 class SymbolMetadata:
     """
     Dataclass to hold metadata for a patch.
     """
+
     name: str
     addr: int  # ROM address of the patch (not CPU address)
     size: int
     type: SymbolType
+
 
 class SymbolRegistry:
     """

@@ -5,6 +5,7 @@ from jprando.rom.jprom import JPRom
 
 am = inst.AddressingMode
 
+
 def patch_health_regen(rom: JPRom):
     """
     Patch in automatic health regen over time.
@@ -34,7 +35,6 @@ def patch_health_regen(rom: JPRom):
         inst.LDA(0x00, am.IMM16),
         inst.STA(mem.DAMAGE_TAKEN_ADDR, am.LNG),
         "health_regen_end",
-
         # Handle cattle prod recharge that we wiped out with the patch
         inst.LDA(mem.CATTLE_PROD_CHARGE_ADDR, am.LNG),
         inst.CMP(0x1F, am.IMM16),
@@ -42,7 +42,7 @@ def patch_health_regen(rom: JPRom):
         inst.INC(mode=am.NO_ARG),
         inst.STA(mem.CATTLE_PROD_CHARGE_ADDR, am.LNG),
         "done",
-        inst.RTL()
+        inst.RTL(),
     ]
 
     # Write the assembled function to the ROM
@@ -61,25 +61,22 @@ def patch_health_regen(rom: JPRom):
     jump_snippet = assemble.ASMSnippet(jump_patch)
 
     # Overworld patch
-    rom.write_patch_with_padding(
-        jump_rom_addr_ow,
-        jump_rom_addr_ow + 11,
-        jump_snippet.to_bytes())
+    rom.write_patch_with_padding(jump_rom_addr_ow, jump_rom_addr_ow + 11, jump_snippet.to_bytes())
 
     # Inside buildings
-    rom.write_patch_with_padding(
-        jump_rom_addr_inside,
-        jump_rom_addr_inside + 23,
-        jump_snippet.to_bytes())
+    rom.write_patch_with_padding(jump_rom_addr_inside, jump_rom_addr_inside + 23, jump_snippet.to_bytes())
+
 
 def patch_infinite_lives(rom: JPRom):
     nop3 = bytes([0xEA] * 3)
     rom.write(0x80CD, nop3)
 
+
 def patch_infinite_cattle_prod(rom: JPRom):
     nop3 = bytes([0xEA] * 3)
     rom.write(0x327E, nop3)  # overworld
     rom.write(0x10BCD6, nop3)  # inside buildings
+
 
 def patch_infinite_ammo(rom: JPRom):
     """
@@ -102,6 +99,7 @@ def patch_infinite_ammo(rom: JPRom):
     rom.write(0x10AB84, nop3)  # Bolas
     rom.write(0x10A85E, nop3)  # Gas canisters
 
+
 def patch_gates_open_together(rom: JPRom):
     """
     When one gate is opened, all gates are opened
@@ -111,6 +109,7 @@ def patch_gates_open_together(rom: JPRom):
     rom.write(0x132A80, nop3)  # Gate 1 routine
     rom.write(0x132A93, nop3)  # Gate 2 routine
     rom.write(0x132AA6, nop3)  # Gate 3 routine
+
 
 def patch_start_sel_warp(rom: JPRom):
     """
@@ -138,17 +137,14 @@ def patch_start_sel_warp(rom: JPRom):
     routine: assemble.ASMList = [
         # Call the bit we're replacing with the hook
         inst.JSL(0x80A3D9, am.LNG),
-
         # Check if start is being pressed
         inst.LDA(0x7E0AEF, am.LNG),
         inst.AND(0x1000, am.IMM16),
         inst.BEQ("done"),
-
         # Start is being pressed, now check for select
         inst.LDA(0x7E0AF1, am.LNG),
         inst.AND(0x2000, am.IMM16),
         inst.BEQ("done"),
-
         # start + select are being pressed, warp the player
         # Load the coordinates for the park gates
         # x = 0x0805, y = 0925
@@ -156,15 +152,12 @@ def patch_start_sel_warp(rom: JPRom):
         inst.STA(0x7E0E35, am.LNG),
         inst.LDA(0x0925, am.IMM16),
         inst.STA(0x7E0E37, am.LNG),
-
         # Load the drowning animation. The player will sink into the map
         # before warping back to the park gates.
         inst.LDA(0x0286, am.IMM16),
         inst.STA(0x7E4B9A, am.LNG),
-
         # TODO: This will cause a player to lose a life
         # Need to modify that code so it dosn't consume a life to warp.
-
         "done",
         inst.RTL(),
     ]

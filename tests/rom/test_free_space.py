@@ -198,7 +198,7 @@ class FreeSpaceManagerTestCase(unittest.TestCase):
         _ = self.manager.reserve(0x1000, 0x20000)  # addr = block start
         self.assertEqual(block.start, 0x21000)
 
-        _ = self.manager.reserve(0x1000, 0x27000) # reserved end == block end
+        _ = self.manager.reserve(0x1000, 0x27000)  # reserved end == block end
         self.assertEqual(block.end, 0x26FFF)
 
         # Reserved block falls in the middle, split the block in 2

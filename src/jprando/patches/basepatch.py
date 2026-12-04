@@ -5,6 +5,7 @@ from jprando.rom.jprom import JPRom
 
 am = inst.AddressingMode
 
+
 def _patch_ap_item_handling(rom: JPRom):
     """
     Patch in a routine to handle delivering AP items to the player
@@ -37,7 +38,6 @@ def _patch_ap_item_handling(rom: JPRom):
         # Set the forced animation pointer to the electrocution animation start value
         inst.LDA(0x0250, am.IMM16),
         inst.STA(mem.OW_FORCED_ANIMATION_PTR, am.LNG),
-
         "end",
         inst.RTL(),
     ]
@@ -206,7 +206,6 @@ def _patch_ap_item_handling(rom: JPRom):
         inst.LDA(mem.ITEM_CNT_ADDR, am.LNG),
         inst.INC(mode=am.NO_ARG),
         inst.STA(mem.ITEM_CNT_ADDR, am.LNG),
-
         # Zero out the item received address to signal we're ready for another
         inst.LDA(0, am.IMM8),
         inst.STA(mem.ITEM_RCV_ADDR, am.LNG),

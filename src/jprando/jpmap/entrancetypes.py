@@ -13,6 +13,7 @@ class IDCard(StrEnum):
     HENRY_WU = auto()
     IAN_MALCOLM = auto()
 
+
 class Battery(StrEnum):
     NORTH_UTILITY_SHED = auto()
     RAPTOR_PEN = auto()
@@ -21,13 +22,16 @@ class Battery(StrEnum):
     NUBLAR_UTILITY_SHED = auto()
     SHIP = auto()
 
+
 class Item(StrEnum):
     EGG = auto()
+
 
 class Event(StrEnum):
     """
     Enum type to track in-game story events.
     """
+
     TURN_ON_GENERATOR = auto()
     REBOOT_PARK_SYSTEMS = auto()
     ACTIVATE_MOTION_SENSORS = auto()
@@ -40,10 +44,12 @@ class Event(StrEnum):
     DESTROY_RAPTOR_NEST = auto()
     CONTACT_MAINLAND = auto()
 
+
 class Location(StrEnum):
     """
     Enum type to define all valid in-game item locations.
     """
+
     # OW South region (Starting region, behind gate 3)
     SOUTH_NUBLAR_MOUNTAIN_EGG = auto()
     SOUTH_NUBLAR_EGG = auto()
@@ -102,16 +108,18 @@ class Location(StrEnum):
     HENRY_WU_ID_CARD = auto()
     ELLIE_SATLER_ID_CARD = auto()
 
+
 class JPRegion(StrEnum):
     """
     Enum containing all logical regions in Jurassic Park
     """
+
     ### Overworld regions
     # split up mostly based on the gates
     OW_CENTRAL_REGION = "Overworld Central Region"
-    OW_NORTHWEST_REGION = "Overworld Northwest Region" # Gate 1
-    OW_RAPTOR_NEST_REGION = "Overworld Raptor Nest Region" # Gate 2
-    OW_SOUTH_REGION = "Overworld South Region" # Gate 3 (Start region)
+    OW_NORTHWEST_REGION = "Overworld Northwest Region"  # Gate 1
+    OW_RAPTOR_NEST_REGION = "Overworld Raptor Nest Region"  # Gate 2
+    OW_SOUTH_REGION = "Overworld South Region"  # Gate 3 (Start region)
     OW_VISITOR_CENTER_ROOF = "Overworld Visitor Center Roof"
 
     ### Building regions in the OW south region
@@ -144,7 +152,7 @@ class JPRegion(StrEnum):
     VISITOR_CENTER_B1 = "Visitor Center Sublevel"
 
     # - Raptor Pen
-    RAPTOR_PEN_ENTRY = "Raptor Pen Entry Level" # Actually F3
+    RAPTOR_PEN_ENTRY = "Raptor Pen Entry Level"  # Actually F3
     RAPTOR_PEN_F2 = "Raptor Pen Floor 2"
     RAPTOR_PEN_F2_DARK_ROOM = "Raptor Pen Floor 2"
     RAPTOR_PEN_F1 = "Raptor Pen Ground Floor"
@@ -203,8 +211,10 @@ class JPRegion(StrEnum):
     # the ship before you can deploy it.
     RAPTOR_NEST_NERVE_GAS = "Raptor Nest Nerve Gas"
 
+
 class MapId(IntEnum):
     """Jurassic Park Map IDs."""
+
     OVERWORLD = 0x00
     NORTH_UTILITY_SHED_ENTRY_LEVEL = 0x01
     RAPTOR_PEN_ENTRY_LEVEL = 0x02
@@ -230,8 +240,10 @@ class MapId(IntEnum):
     SHIP_SUB_LEVEL_3 = 0x16
     SHIP_SUB_LEVEL_4 = 0x17
 
+
 class OWEntrance(StrEnum):
     """Enum defining all of the entrances on the overworld map"""
+
     VISITOR_CENTER_ENTRANCE = auto()
     VISITOR_CENTER_ROOF_ENTRANCE = auto()
     BEACH_UTILITY_SHED_ENTRANCE = auto()
@@ -246,6 +258,7 @@ class OWEntrance(StrEnum):
     def __repr__(self):
         return repr(self.value).replace("_", " ").title()
 
+
 @dataclass
 class ExitCoords:
     """
@@ -254,6 +267,7 @@ class ExitCoords:
     Z appears to be the height of the player. 0x0800 for ground level, 0x4000
     for elevated entrances like the raptor pen or secret area.
     """
+
     x: int
     y: int
     z: int
@@ -261,17 +275,20 @@ class ExitCoords:
     def __repr__(self):
         return f"x: 0x{self.x:04x}, 0x{self.y:04x}, 0x{self.z:04x}"
 
+
 @dataclass
 class DoorData:
     """
     Class to hold ROM data for a building entrance
     """
+
     # Map ID of the building connected to this door
     map_id: MapId
     # index into the building ID and coord tables in the ROM
     building_table_idx: int
     # Exit coords for this door
     coords: ExitCoords
+
 
 # Table mapping map IDs to their coordinate table index.
 # Skip alternate raptor nest maps (8 and 10)
@@ -285,7 +302,7 @@ COORD_IDX_TABLE: dict[MapId, int] = {
     MapId.SHIP_ENTRY_LEVEL: 6,
     MapId.RAPTOR_NEST_NORTH_ENTRANCE: 7,
     MapId.RAPTOR_NEST_EAST_ENTRANCE: 9,
-    MapId.SECRET_LEVEL: 11
+    MapId.SECRET_LEVEL: 11,
 }
 
 # Map overworld entrances to their ROM table data.
@@ -295,23 +312,27 @@ COORD_IDX_TABLE: dict[MapId, int] = {
 #       to be used by the game.
 ENTRANCE_DATA: dict[OWEntrance, DoorData] = {
     OWEntrance.NORTH_UTILITY_SHED_ENTRANCE: DoorData(
-        MapId.NORTH_UTILITY_SHED_ENTRY_LEVEL, 0, ExitCoords(0x0520, 0x01F0, 0x0800)),
-    OWEntrance.RAPTOR_PEN_ENTRANCE: DoorData(
-        MapId.RAPTOR_PEN_ENTRY_LEVEL, 1, ExitCoords(0x0A70, 0x02C0, 0x4000)),
+        MapId.NORTH_UTILITY_SHED_ENTRY_LEVEL, 0, ExitCoords(0x0520, 0x01F0, 0x0800)
+    ),
+    OWEntrance.RAPTOR_PEN_ENTRANCE: DoorData(MapId.RAPTOR_PEN_ENTRY_LEVEL, 1, ExitCoords(0x0A70, 0x02C0, 0x4000)),
     OWEntrance.VISITOR_CENTER_ROOF_ENTRANCE: DoorData(
-        MapId.VISITOR_CENTER_ROOF_LEVEL, 2, ExitCoords(0x0670, 0x0530, 0x4000)),
+        MapId.VISITOR_CENTER_ROOF_LEVEL, 2, ExitCoords(0x0670, 0x0530, 0x4000)
+    ),
     OWEntrance.VISITOR_CENTER_ENTRANCE: DoorData(
-        MapId.VISITOR_CENTER_ENTRY_LEVEL, 3, ExitCoords(0x0670, 0x05D0, 0x0800)),
+        MapId.VISITOR_CENTER_ENTRY_LEVEL, 3, ExitCoords(0x0670, 0x05D0, 0x0800)
+    ),
     OWEntrance.BEACH_UTILITY_SHED_ENTRANCE: DoorData(
-        MapId.BEACH_UTILITY_SHED_ENTRY_LEVEL, 4, ExitCoords(0x0340, 0x0DF0, 0x0800)),
+        MapId.BEACH_UTILITY_SHED_ENTRY_LEVEL, 4, ExitCoords(0x0340, 0x0DF0, 0x0800)
+    ),
     OWEntrance.NUBLAR_UTILITY_SHED_ENTRANCE: DoorData(
-        MapId.NUBLAR_UTILITY_SHED_ENTRY_LEVEL, 5, ExitCoords(0x0820, 0x0DF0, 0x0800)),
-    OWEntrance.SHIP_ENTRANCE: DoorData(
-        MapId.SHIP_ENTRY_LEVEL, 6, ExitCoords(0x0ED0, 0x0B70, 0x0800)),
+        MapId.NUBLAR_UTILITY_SHED_ENTRY_LEVEL, 5, ExitCoords(0x0820, 0x0DF0, 0x0800)
+    ),
+    OWEntrance.SHIP_ENTRANCE: DoorData(MapId.SHIP_ENTRY_LEVEL, 6, ExitCoords(0x0ED0, 0x0B70, 0x0800)),
     OWEntrance.RAPTOR_NEST_NORTH_ENTRANCE: DoorData(
-        MapId.RAPTOR_NEST_NORTH_ENTRANCE, 7, ExitCoords(0x0BB0, 0x0070, 0x0800)),
+        MapId.RAPTOR_NEST_NORTH_ENTRANCE, 7, ExitCoords(0x0BB0, 0x0070, 0x0800)
+    ),
     OWEntrance.RAPTOR_NEST_EAST_ENTRANCE: DoorData(
-        MapId.RAPTOR_NEST_EAST_ENTRANCE, 9, ExitCoords(0x0F00, 0x05C0, 0x0800)),
-    OWEntrance.SECRET_AREA_ENTRANCE: DoorData(
-        MapId.SECRET_LEVEL, 11, ExitCoords(0x0B74, 0x0B00, 0x4000)),
+        MapId.RAPTOR_NEST_EAST_ENTRANCE, 9, ExitCoords(0x0F00, 0x05C0, 0x0800)
+    ),
+    OWEntrance.SECRET_AREA_ENTRANCE: DoorData(MapId.SECRET_LEVEL, 11, ExitCoords(0x0B74, 0x0B00, 0x4000)),
 }

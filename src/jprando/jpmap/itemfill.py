@@ -7,10 +7,12 @@ from jprando.jpmap import jpmap
 class ItemFillException(Exception):
     pass
 
+
 class ItemFill(Protocol):
     """Protocol interface for item fill algorithms."""
-    def place_items(self, rng: Random, map_data: jpmap.MapData) -> bool:
-        ...
+
+    def place_items(self, rng: Random, map_data: jpmap.MapData) -> bool: ...
+
 
 def _get_key_item_list() -> jpmap.Rewards:
     """
@@ -20,6 +22,7 @@ def _get_key_item_list() -> jpmap.Rewards:
     kis.extend(list(jpmap.IDCard))
     return kis
 
+
 def _get_filler_item_list() -> list[jpmap.Reward]:
     """
     Get a list of filler items to complete the treasure map.
@@ -28,6 +31,7 @@ def _get_filler_item_list() -> list[jpmap.Reward]:
     filler = []
     filler.extend([jpmap.Item.EGG] * 18)
     return filler
+
 
 class AssumedItemFill:
     """
@@ -39,6 +43,7 @@ class AssumedItemFill:
 
     This process is repeated until all items have been placed.
     """
+
     _num_attempts: int = 25  # TODO: Make this configurable?
 
     def place_items(self, rng: Random, map_data: jpmap.MapData) -> bool:
@@ -63,14 +68,14 @@ class AssumedItemFill:
             filler = _get_filler_item_list()
 
             empty_locs = [x for x in map_data.treasure_map if map_data.treasure_map[x] is None]
-            rng.shuffle(filler) # It's all eggs, so not strictly necessary yet
-                                # but this matters if we add in the unnecessary batteries later
+            # It's all eggs, so this shuffle is not strictly necessary yet
+            # but this matters if we add in the unnecessary batteries later
+            rng.shuffle(filler)
             if len(filler) != len(empty_locs):
                 raise ItemFillException("Not enough locations left for filler items")
 
             for loc, item in zip(empty_locs, filler, strict=True):
                 map_data.treasure_map[loc] = item
-
 
         return fill_success
 

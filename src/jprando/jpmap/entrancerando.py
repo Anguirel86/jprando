@@ -17,7 +17,7 @@ def apply_entrance_rando(rom: JPRom, map_data: MapData):
         JPRegion.OW_CENTRAL_REGION,
         JPRegion.OW_NORTHWEST_REGION,
         JPRegion.OW_RAPTOR_NEST_REGION,
-        JPRegion.OW_VISITOR_CENTER_ROOF
+        JPRegion.OW_VISITOR_CENTER_ROOF,
     ]
 
     map_id_table_start: int = 0x8907
@@ -43,6 +43,9 @@ def apply_entrance_rando(rom: JPRom, map_data: MapData):
             # world map when leaving a building
             coord_idx = COORD_IDX_TABLE[conn.to_node.map_id]
             coord_id_addr = map_coord_table_start + (8 * coord_idx)
-            rom.write(coord_id_addr, entr_data.coords.x.to_bytes(2, byteorder="little"),)
+            rom.write(
+                coord_id_addr,
+                entr_data.coords.x.to_bytes(2, byteorder="little"),
+            )
             rom.write(coord_id_addr + 2, entr_data.coords.y.to_bytes(2, byteorder="little"))
             rom.write(coord_id_addr + 4, entr_data.coords.z.to_bytes(2, byteorder="little"))

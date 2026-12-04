@@ -10,6 +10,7 @@ from typing import Any, ClassVar, Protocol, get_type_hints
 class OptionsException(Exception):
     pass
 
+
 class TimMode(Enum):
     """
     Controls Tim Murphy's level of unsolicited commentary.
@@ -24,43 +25,32 @@ class TimMode(Enum):
         Tim has abandoned reason, restraint, and all concern
         for the welfare of local Gallimimus populations.
     """
+
     VANILLA = auto()
     OFF = auto()
     UNHINGED = auto()
+
 
 @dataclass
 class QoLFlags:
     """
     Quality of life options
     """
-    passive_health_regen: bool = field(
+
+    passive_health_regen: bool = field(default=False, metadata={"help": "Enable slow, passive health regen"})
+    infinite_lives: bool = field(default=False, metadata={"help": "Grant infinite lives, no game overs"})
+    infinite_cattle_prod: bool = field(default=False, metadata={"help": "Cattle prod battery never runs out"})
+    infinite_ammo: bool = field(default=False, metadata={"help": "Primary and secondary weapons never run out of ammo"})
+    linked_gates: bool = field(default=False, metadata={"help": "Opening one overworld gate opens them all"})
+    warp_home: bool = field(
         default=False,
-        metadata={"help": "Enable slow, passive health regen"}
-    )
-    infinite_lives: bool = field(
-        default=False,
-        metadata={"help": "Grant infinite lives, no game overs"}
-    )
-    infinite_cattle_prod: bool = field(
-        default=False,
-        metadata={"help": "Cattle prod battery never runs out"}
-    )
-    infinite_ammo: bool = field(
-        default=False,
-        metadata={"help": "Primary and secondary weapons never run out of ammo"}
-    )
-    linked_gates: bool = field(
-        default=False,
-        metadata={"help": "Opening one overworld gate opens them all"}
-    )
-    warp_home:bool = field(
-        default=False,
-        metadata={"help": "Hold start and press select to warp back to the start or the building entrance when inside"}
+        metadata={"help": "Hold start and press select to warp back to the start or the building entrance when inside"},
     )
 
     def validate(self) -> bool:
         # All bools, nothing to validate
         return True
+
 
 @dataclass
 class JPFlags:
@@ -69,22 +59,13 @@ class JPFlags:
 
     NOTE: All option (field) names must be unique across all subgroups
     """
+
     eggs_required: int = field(
-            default=18,
-            metadata={
-                "help": "Number of raptor eggs required to beat the game",
-                "min": 0,
-                "max": 18
-            },
-        )
-    entrance_rando: bool = field(
-        default=False,
-        metadata={"help":"Apply overworld entrance randomization"}
+        default=18,
+        metadata={"help": "Number of raptor eggs required to beat the game", "min": 0, "max": 18},
     )
-    multiworld: bool = field(
-        default=False,
-        metadata={"help":"Apply Archipelago multiworld patches"}
-    )
+    entrance_rando: bool = field(default=False, metadata={"help": "Apply overworld entrance randomization"})
+    multiworld: bool = field(default=False, metadata={"help": "Apply Archipelago multiworld patches"})
     qol_flags: QoLFlags = field(default_factory=QoLFlags)
 
     def validate(self) -> bool:
@@ -93,17 +74,20 @@ class JPFlags:
         """
         # The only setting that actually need validation is the egg count.
         # TODO: Switch this to use the field metadata
-        if  self.eggs_required < 0 or self.eggs_required > 18:
+        if self.eggs_required < 0 or self.eggs_required > 18:
             raise OptionsException(f"Invalid egg count ({self.eggs_required}). Valid values: [0 - 18]")
         return True
+
 
 class OptionDataclassType(Protocol):
     """
     Protocol for typehinting options dataclasses
     """
+
     __dataclass_fields__: ClassVar[dict[str, Field[Any]]]
-    def validate(self) -> bool:
-        ...
+
+    def validate(self) -> bool: ...
+
 
 def get_arg_parser() -> argparse.ArgumentParser:
     """
@@ -135,15 +119,14 @@ def get_arg_parser() -> argparse.ArgumentParser:
                 parser.add_argument(f"--{name}", help=help_text, action="store_true", default=argparse.SUPPRESS)
             elif isinstance(f.default, Enum):
                 parser.add_argument(
-                    f"--{name}",
-                    default=argparse.SUPPRESS,
-                    choices=[e.name.lower() for e in type(f.default)]
+                    f"--{name}", default=argparse.SUPPRESS, choices=[e.name.lower() for e in type(f.default)]
                 )
             else:
                 _build_args(parser, getattr(obj, f.name))
 
     _build_args(parser, JPFlags())
     return parser
+
 
 def _extract_args(obj: OptionDataclassType, settings: dict):
     """
@@ -153,7 +136,6 @@ def _extract_args(obj: OptionDataclassType, settings: dict):
     hints = get_type_hints(type(obj))
 
     for f in fields(obj):
-
         field_type = hints[f.name]
         # Handle nested dataclasses
         if is_dataclass(field_type):
@@ -185,6 +167,7 @@ def _extract_args(obj: OptionDataclassType, settings: dict):
     # Run the object's options validation routine to make sure all values are good.
     obj.validate()
 
+
 def _get_option_names(obj: OptionDataclassType) -> set[str]:
     """
     Get a set containing all option names. This is used to detect
@@ -202,6 +185,7 @@ def _get_option_names(obj: OptionDataclassType) -> set[str]:
 
     return names
 
+
 def _validate_settings(obj: OptionDataclassType, settings: dict):
     valid_names = _get_option_names(obj)
 
@@ -212,6 +196,7 @@ def _validate_settings(obj: OptionDataclassType, settings: dict):
     for name in settings:
         if name not in valid_names:
             raise OptionsException(f"Unknown option: {name}")
+
 
 def to_flag_data(args: argparse.Namespace, flags: JPFlags):
     """
@@ -229,6 +214,7 @@ def to_flag_data(args: argparse.Namespace, flags: JPFlags):
     _extract_args(flags, arg_vars)
     _validate_settings(flags, arg_vars)
 
+
 def parse_settings_file(file_path: str | Path, flags: JPFlags):
     """
     Parse a settings file into JP flags.
@@ -243,6 +229,7 @@ def parse_settings_file(file_path: str | Path, flags: JPFlags):
         buffer = io.StringIO(file.read())
         parse_settings_file_data(buffer, flags)
 
+
 def parse_settings_file_data(file_data: io.StringIO, flags: JPFlags):
     """
     Parse data from a settings file into JPFlags
@@ -252,6 +239,7 @@ def parse_settings_file_data(file_data: io.StringIO, flags: JPFlags):
     settings = tomllib.loads(file_data.getvalue())
     _extract_args(flags, settings)
     _validate_settings(flags, settings)
+
 
 def create_default_settings_file():
     """
@@ -290,12 +278,14 @@ def create_default_settings_file():
     with open("./settings.toml", "w") as file:
         file.write(buffer.getvalue())
 
+
 def main():
     """
     Small helper main.  Eventually this could move into a tool or utility
     outside of this file.
     """
     create_default_settings_file()
+
 
 if __name__ == "__main__":
     main()

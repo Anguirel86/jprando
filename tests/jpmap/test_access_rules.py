@@ -6,7 +6,6 @@ from jprando.jpmap.entrancetypes import Battery, Event, IDCard
 
 
 class AccessRuleTests(unittest.TestCase):
-
     def test_access_rules(self):
         rules = [
             [Battery.SHIP, Event.DESTROY_RAPTOR_NEST],
@@ -22,10 +21,7 @@ class AccessRuleTests(unittest.TestCase):
 
         for inventory, expected in test_cases:
             with self.subTest(inventory=inventory):
-                self.assertEqual(
-                    jpmap._can_access(rules, Counter(inventory)),
-                    expected
-                )
+                self.assertEqual(jpmap._can_access(rules, Counter(inventory)), expected)
 
     def test_empty_rules_allow_access(self):
         self.assertTrue(jpmap._can_access(None, Counter()))

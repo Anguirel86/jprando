@@ -9,6 +9,7 @@ from jprando.rom import jprom
 class JPRandoException(Exception):
     pass
 
+
 def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
     """
     Apply the requested patches to the provided JP ROM.
@@ -20,6 +21,7 @@ def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
 
     if flags.entrance_rando:
         _apply_entrance_rando(rom, rng)
+
 
 def _apply_qol_patches(qol_flags: options.QoLFlags, rom: jprom.JPRom):
     """
@@ -38,6 +40,7 @@ def _apply_qol_patches(qol_flags: options.QoLFlags, rom: jprom.JPRom):
     if qol_flags.warp_home:
         qolpatches.patch_start_sel_warp(rom)
 
+
 def _apply_entrance_rando(rom: jprom.JPRom, rng: Random):
     """
     Randomize the map and apply entrance rando to the ROM.
@@ -49,6 +52,7 @@ def _apply_entrance_rando(rom: jprom.JPRom, rng: Random):
         #       based on testing across hundreds of thousands of seeds
         raise JPRandoException("Map generation failed")
     entrancerando.apply_entrance_rando(rom, map_data)
+
 
 def main():
     """
@@ -80,6 +84,7 @@ def main():
     print(f"Writing output ROM to {args.output_file}...")
     rom.write_to_file(args.output_file)
     print("Done. Welcome to Jurassic Park!")
+
 
 if __name__ == "__main__":
     main()
