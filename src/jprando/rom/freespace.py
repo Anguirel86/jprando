@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Self
 
 
 @dataclass
@@ -19,7 +20,7 @@ class FSBlock:
     def get_size(self) -> int:
         return self.end - self.start + 1
 
-    def __lt__(self, other) -> bool:
+    def __lt__(self, other: Self) -> bool:
         return self.start < other.start
 
 
@@ -36,7 +37,7 @@ class FreeSpaceManager:
     """
 
     # Max block size is equal to a full 32kb bank
-    MAX_BLOCK_SIZE = 0x8000
+    MAX_BLOCK_SIZE: int = 0x8000
 
     def __init__(self):
         self.free_blocks: list[FSBlock] = []
@@ -71,7 +72,7 @@ class FreeSpaceManager:
             if start <= block.end and end >= block.start:
                 raise FreeSpaceException(
                     f"Marked range [{hex(start)}, {hex(end)}]"
-                    f" overlaps existing free space at [{hex(block.start)}, {hex(block.end)}]"
+                    + f" overlaps existing free space at [{hex(block.start)}, {hex(block.end)}]"
                 )
 
             # Adjacent check - Blocks must be in the same bank

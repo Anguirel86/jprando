@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum, auto
+from typing import override
 
 
 class IDCard(StrEnum):
@@ -255,6 +256,7 @@ class OWEntrance(StrEnum):
     RAPTOR_NEST_NORTH_ENTRANCE = auto()
     RAPTOR_NEST_EAST_ENTRANCE = auto()
 
+    @override
     def __repr__(self):
         return repr(self.value).replace("_", " ").title()
 
@@ -272,6 +274,7 @@ class ExitCoords:
     y: int
     z: int
 
+    @override
     def __repr__(self):
         return f"x: 0x{self.x:04x}, 0x{self.y:04x}, 0x{self.z:04x}"
 

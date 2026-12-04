@@ -2,7 +2,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
-from typing import TypeAlias
+from typing import TypeAlias, override
 
 from jprando.jpmap.entrancetypes import (
     Battery,
@@ -45,10 +45,12 @@ class MapNode:
     map_id: MapId | None = None
     exits: Connectors = field(default_factory=list["Connector"])
 
+    @override
     def __hash__(self):
         return hash(self.name)
 
-    def __eq__(self, other):
+    @override
+    def __eq__(self, other: object):
         if not isinstance(other, MapNode):
             return False
         return self.name == other.name
@@ -857,7 +859,7 @@ def _connect_nodes(connectors: Connectors):
             rev.linked_exit = conn
 
 
-def _can_access(rules: Rules, inventory: Counter) -> bool:
+def _can_access(rules: Rules, inventory: Counter[Reward]) -> bool:
     """
     Check if the player can satisfy the current set of access rules based on the
     current state of their inventory
@@ -912,7 +914,7 @@ def sweep_map(map_data: MapData, start_inven: Rewards) -> SweepResults:
         visited[curr] = True
 
         # Check the reachable but locked connectors again
-        unchecked_entrances = []
+        unchecked_entrances: Connectors = []
         for entrance in con_reachable:
             if _can_access(entrance.rules, inven) and not_seen(entrance.to_node):
                 queue.append(entrance.to_node)
@@ -931,7 +933,7 @@ def sweep_map(map_data: MapData, start_inven: Rewards) -> SweepResults:
     # Determine which nodes are reachable
     reachable = [x for x in visited if visited[x]]
     unreachable = [x for x in visited if not visited[x]]
-    locations = []
+    locations: Locations = []
     for node in reachable:
         if node.locations is not None:
             locations.extend(node.locations)

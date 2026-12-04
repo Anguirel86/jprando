@@ -24,6 +24,7 @@ Issues = "https://github.com/anguirel86/jprando/issues"
 
 [project.optional-dependencies]
 dev = [
+    "basedpyright",
     "pytest",
     "ruff",
 ]
@@ -42,3 +43,11 @@ select = ["E", "F", "W", "I", "B", "UP"]
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+
+[tool.basedpyright]
+reportMissingTypeStubs = false
+# asm is third party code
+exclude = [
+    "src/jprando/asm/*",
+    "tests",
+]

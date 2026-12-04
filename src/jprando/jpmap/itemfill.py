@@ -2,6 +2,7 @@ from random import Random
 from typing import Protocol
 
 from jprando.jpmap import jpmap
+from jprando.jpmap.entrancetypes import Battery, IDCard, Item
 
 
 class ItemFillException(Exception):
@@ -18,8 +19,8 @@ def _get_key_item_list() -> jpmap.Rewards:
     """
     Helper function to get the list of key items that can block other locations.
     """
-    kis: jpmap.Rewards = list(jpmap.Battery)
-    kis.extend(list(jpmap.IDCard))
+    kis: jpmap.Rewards = list(Battery)
+    kis.extend(list(IDCard))
     return kis
 
 
@@ -28,8 +29,8 @@ def _get_filler_item_list() -> list[jpmap.Reward]:
     Get a list of filler items to complete the treasure map.
     """
     # Currently the only filler item is eggs
-    filler = []
-    filler.extend([jpmap.Item.EGG] * 18)
+    filler: jpmap.Rewards = []
+    filler.extend([Item.EGG] * 18)
     return filler
 
 

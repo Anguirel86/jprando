@@ -6,6 +6,11 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import Any, ClassVar, Protocol, get_type_hints
 
+# Type Checking Note:
+# Because this class dynamically builds options from dataclasses, there are a number of
+# cases where the static type checker reports things like Any as a return type.  These
+# are being suppressed for now.
+
 
 class OptionsException(Exception):
     pass
@@ -84,7 +89,7 @@ class OptionDataclassType(Protocol):
     Protocol for typehinting options dataclasses
     """
 
-    __dataclass_fields__: ClassVar[dict[str, Field[Any]]]
+    __dataclass_fields__: ClassVar[dict[str, Field[Any]]]  # pyright: ignore[reportExplicitAny]
 
     def validate(self) -> bool: ...
 
@@ -96,10 +101,10 @@ def get_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Jurassic Park (SNES) Randomizer")
 
     # Start with the options that aren't part of the JPFlags object
-    parser.add_argument("--input-file", help="Path for the vanilla input ROM file", type=str)
-    parser.add_argument("--output-file", help="Path for the modified output ROM file", type=str)
-    parser.add_argument("--settings-file", help="Path for a TOML settings file", type=str)
-    parser.add_argument("--seed", help="RNG seed value", type=str)
+    _ = parser.add_argument("--input-file", help="Path for the vanilla input ROM file", type=str)
+    _ = parser.add_argument("--output-file", help="Path for the modified output ROM file", type=str)
+    _ = parser.add_argument("--settings-file", help="Path for a TOML settings file", type=str)
+    _ = parser.add_argument("--seed", help="RNG seed value", type=str)
 
     def _build_args(parser: argparse.ArgumentParser, obj: OptionDataclassType):
         """
@@ -110,25 +115,25 @@ def get_arg_parser() -> argparse.ArgumentParser:
 
         for f in fields(obj):
             name = f.name.replace("_", "-")
-            help_text = f.metadata.get("help", "")
-            field_type = hints[f.name]
+            help_text: str = f.metadata.get("help", "")  # pyright: ignore[reportAny]
+            field_type = hints[f.name]  # pyright: ignore[reportAny]
 
             if field_type is int:
-                parser.add_argument(f"--{name}", help=help_text, type=int, default=argparse.SUPPRESS)
+                _ = parser.add_argument(f"--{name}", help=help_text, type=int, default=argparse.SUPPRESS)
             elif field_type is bool:
-                parser.add_argument(f"--{name}", help=help_text, action="store_true", default=argparse.SUPPRESS)
+                _ = parser.add_argument(f"--{name}", help=help_text, action="store_true", default=argparse.SUPPRESS)
             elif isinstance(f.default, Enum):
-                parser.add_argument(
+                _ = parser.add_argument(
                     f"--{name}", default=argparse.SUPPRESS, choices=[e.name.lower() for e in type(f.default)]
                 )
             else:
-                _build_args(parser, getattr(obj, f.name))
+                _build_args(parser, getattr(obj, f.name))  # pyright: ignore[reportAny]
 
     _build_args(parser, JPFlags())
     return parser
 
 
-def _extract_args(obj: OptionDataclassType, settings: dict):
+def _extract_args(obj: OptionDataclassType, settings: dict[str, Any]) -> bool:  # pyright: ignore[reportExplicitAny]
     """
     Loop over fields in the object and try to extract the argument/setting
     data from the settings dictionary.
@@ -136,20 +141,21 @@ def _extract_args(obj: OptionDataclassType, settings: dict):
     hints = get_type_hints(type(obj))
 
     for f in fields(obj):
-        field_type = hints[f.name]
+        field_type = hints[f.name]  # pyright: ignore[reportAny]
         # Handle nested dataclasses
-        if is_dataclass(field_type):
-            _extract_args(getattr(obj, f.name), settings)
+        if is_dataclass(field_type):  # pyright: ignore[reportAny]
+            if not _extract_args(getattr(obj, f.name), settings):  # pyright: ignore[reportAny]
+                return False
             continue
 
         # Setting isn't specified, skip it and move on, it will get its default value.
         if f.name not in settings:
             continue
 
-        value = settings[f.name]
+        value = settings[f.name]  # pyright: ignore[reportAny]
         if field_type is bool:
             if not isinstance(value, bool):
-                raise OptionsException(f"Expected bool for {f.name} but got {type(value).__name__}")
+                raise OptionsException(f"Expected bool for {f.name} but got {type(value).__name__}")  # pyright: ignore[reportAny]
             setattr(obj, f.name, value)
         elif field_type is int:
             # Explicitly exclude bools since they are a subclass of int
@@ -158,14 +164,14 @@ def _extract_args(obj: OptionDataclassType, settings: dict):
             setattr(obj, f.name, value)
         elif isinstance(field_type, type) and issubclass(field_type, Enum):
             try:
-                setattr(obj, f.name, field_type[value.upper()])
+                setattr(obj, f.name, field_type[value.upper()])  # pyright: ignore[reportAny]
             except (AttributeError, KeyError) as e:
                 raise OptionsException(f"Invalid enum value for {f.name}: {value}") from e
         else:
             raise OptionsException(f"Invalid field type: {field_type}")
 
     # Run the object's options validation routine to make sure all values are good.
-    obj.validate()
+    return obj.validate()
 
 
 def _get_option_names(obj: OptionDataclassType) -> set[str]:
@@ -173,20 +179,20 @@ def _get_option_names(obj: OptionDataclassType) -> set[str]:
     Get a set containing all option names. This is used to detect
     invalid fields in the input settings.
     """
-    names = set()
+    names: set[str] = set()
 
     hints = get_type_hints(type(obj))
     for f in fields(obj):
-        field_type = hints[f.name]
-        if is_dataclass(field_type):
-            names.update(_get_option_names(getattr(obj, f.name)))
+        field_type = hints[f.name]  # pyright: ignore[reportAny]
+        if is_dataclass(field_type):  # pyright: ignore[reportAny]
+            names.update(_get_option_names(getattr(obj, f.name)))  # pyright: ignore[reportAny]
         elif field_type in (int, bool) or isinstance(f.default, Enum):
             names.add(f.name)
 
     return names
 
 
-def _validate_settings(obj: OptionDataclassType, settings: dict):
+def _validate_settings(obj: OptionDataclassType, settings: dict[str, Any]):  # pyright: ignore[reportExplicitAny]
     valid_names = _get_option_names(obj)
 
     # These are not part of the dataclasses, but are valid
@@ -208,10 +214,10 @@ def to_flag_data(args: argparse.Namespace, flags: JPFlags):
         - Defaults
     """
     if hasattr(args, "settings_file"):
-        parse_settings_file(args.settings_file, flags)
+        parse_settings_file(args.settings_file, flags)  # pyright: ignore[reportAny]
 
     arg_vars = vars(args)
-    _extract_args(flags, arg_vars)
+    _ = _extract_args(flags, arg_vars)
     _validate_settings(flags, arg_vars)
 
 
@@ -237,7 +243,7 @@ def parse_settings_file_data(file_data: io.StringIO, flags: JPFlags):
     Settings are specified in TOML format, stored in a StringIO.
     """
     settings = tomllib.loads(file_data.getvalue())
-    _extract_args(flags, settings)
+    _ = _extract_args(flags, settings)
     _validate_settings(flags, settings)
 
 
@@ -258,25 +264,25 @@ def create_default_settings_file():
         hints = get_type_hints(type(obj))
 
         for f in fields(obj):
-            help_text = f.metadata.get("help", "")
-            field_type = hints[f.name]
+            help_text = f.metadata.get("help", "")  # pyright: ignore[reportAny]
+            field_type = hints[f.name]  # pyright: ignore[reportAny]
 
             if field_type is int:
-                buffer.write(f"# {help_text}\n")
-                buffer.write(f"{f.name} = {f.default}\n\n")
+                _ = buffer.write(f"# {help_text}\n")
+                _ = buffer.write(f"{f.name} = {f.default}\n\n")
             elif field_type is bool:
-                buffer.write(f"# {help_text}\n")
-                buffer.write(f"{f.name} = {str(f.default).lower()}\n\n")
+                _ = buffer.write(f"# {help_text}\n")
+                _ = buffer.write(f"{f.name} = {str(f.default).lower()}\n\n")
             elif isinstance(f.default, Enum):
-                buffer.write(f"# {help_text}\n")
-                buffer.write(f"{f.name} = {f.default}\n\n")
+                _ = buffer.write(f"# {help_text}\n")
+                _ = buffer.write(f"{f.name} = {f.default}\n\n")
             else:
-                _get_options_data(getattr(obj, f.name))
+                _get_options_data(getattr(obj, f.name))  # pyright: ignore[reportAny]
 
     flags = JPFlags()
     _get_options_data(flags)
     with open("./settings.toml", "w") as file:
-        file.write(buffer.getvalue())
+        _ = file.write(buffer.getvalue())
 
 
 def main():

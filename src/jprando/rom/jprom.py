@@ -1,5 +1,6 @@
 import hashlib
 import io
+import typing
 
 from jprando.rom.freespace import FreeSpaceManager
 from jprando.rom.symbolregistry import SymbolRegistry
@@ -9,6 +10,7 @@ class JPRomException(Exception):
     pass
 
 
+@typing.final
 class JPRom:
     """
     Manage the data for the Jurassic Park ROM image.
@@ -25,19 +27,19 @@ class JPRom:
     address conversion.
     """
 
-    JPUSA_MD5_HASH = "bb9c2f667ced16a2e605b385c041c744"
+    JPUSA_MD5_HASH: str = "bb9c2f667ced16a2e605b385c041c744"
 
     # Expanded ROM size (3MB)
-    _ROM_SIZE = 0x30_0000
+    _ROM_SIZE: int = 0x30_0000
 
     def __init__(self, rom: bytes | str):
         if isinstance(rom, str):
             with open(rom, "rb") as file:
                 self._rom_buf = io.BytesIO(file.read())
-        elif isinstance(rom, bytes):
+        elif isinstance(rom, bytes):  # pyright: ignore[reportUnnecessaryIsInstance]
             self._rom_buf = io.BytesIO(rom)
         else:
-            raise JPRomException("Invalid ROM source")
+            raise JPRomException("Invalid ROM source")  # pyright: ignore[reportUnreachable]
 
         rommd5 = hashlib.md5()
         rommd5.update(self._rom_buf.getbuffer())
@@ -56,17 +58,17 @@ class JPRom:
         """
 
         # Update ROM max size from 2MB to 4MB
-        self._rom_buf.seek(0x7FD7)
-        self._rom_buf.write(bytes([0x0C]))
+        _ = self._rom_buf.seek(0x7FD7)
+        _ = self._rom_buf.write(bytes([0x0C]))
 
         # Update with a temp checksum
-        self._rom_buf.seek(0x7FDC)
-        self._rom_buf.write(bytes([0x00, 0x00, 0xFF, 0xFF]))
+        _ = self._rom_buf.seek(0x7FDC)
+        _ = self._rom_buf.write(bytes([0x00, 0x00, 0xFF, 0xFF]))
 
         # Expand the ROM to 3MB
         # Could go to 4MB, but 1MB should be more than enough space
-        self._rom_buf.seek(0, io.SEEK_END)
-        self._rom_buf.write(bytes([0] * 0x10_0000))
+        _ = self._rom_buf.seek(0, io.SEEK_END)
+        _ = self._rom_buf.write(bytes([0] * 0x10_0000))
 
         # Mark the newly created space as free space
         self._init_free_space()
@@ -111,8 +113,8 @@ class JPRom:
         if end >= self._ROM_SIZE:
             raise JPRomException(f"Attempt to write beyond the ROM bounds: {end}")
 
-        self._rom_buf.seek(addr)
-        self._rom_buf.write(data)
+        _ = self._rom_buf.seek(addr)
+        _ = self._rom_buf.write(data)
 
     def write_patch_with_padding(self, addr: int, end_addr: int, data: bytes):
         """
@@ -127,8 +129,8 @@ class JPRom:
         # TODO: This could be smarter for big gaps with a jump or branch
         #       instead of a long string of NOPs.
         nops = bytes([0xEA] * pad_bytes)
-        self._rom_buf.seek(addr + len(data))
-        self._rom_buf.write(nops)
+        _ = self._rom_buf.seek(addr + len(data))
+        _ = self._rom_buf.write(nops)
 
     def reserve(self, requested_size: int, addr: int | None = None, name: str | None = None) -> int:
         """
@@ -177,4 +179,4 @@ class JPRom:
 
         # Write file
         with open(file_name, "wb") as f:
-            f.write(self._rom_buf.getbuffer())
+            _ = f.write(self._rom_buf.getbuffer())

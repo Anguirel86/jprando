@@ -67,22 +67,22 @@ def main():
     options.to_flag_data(args, flags)
 
     # Validate input/output files
-    if args.input_file is None:
+    if args.input_file is None:  # pyright: ignore[reportAny]
         raise options.OptionsException("You must supply an input ROM file via --input-file <path>")
-    if args.output_file is None:
+    if args.output_file is None:  # pyright: ignore[reportAny]
         raise options.OptionsException("You must supply an output file via --output-file <path>")
 
     # Create seeded RNG
-    if args.seed is not None:
-        rng = Random(args.seed)
+    if args.seed is not None:  # pyright: ignore[reportAny]
+        rng = Random(args.seed)  # pyright: ignore[reportAny]
     else:
         rng = Random()
 
     print("Generating game...")
-    rom = jprom.JPRom(args.input_file)
+    rom = jprom.JPRom(args.input_file)  # pyright: ignore[reportAny]
     patch_rom(flags, rom, rng)
-    print(f"Writing output ROM to {args.output_file}...")
-    rom.write_to_file(args.output_file)
+    print(f"Writing output ROM to {args.output_file}...")  # pyright: ignore[reportAny]
+    rom.write_to_file(args.output_file)  # pyright: ignore[reportAny]
     print("Done. Welcome to Jurassic Park!")
 
 

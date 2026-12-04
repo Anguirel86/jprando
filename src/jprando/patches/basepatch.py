@@ -1,5 +1,6 @@
 from jprando.asm import assemble
 from jprando.asm import instructions as inst
+from jprando.patches import Routine
 from jprando.rom import memory as mem
 from jprando.rom.jprom import JPRom
 
@@ -13,7 +14,7 @@ def _patch_ap_item_handling(rom: JPRom):
     spit_trap_duration = 0x60
     spit_trap_id = 0x40
     shock_trap_id = 0x41
-    trap_routine: assemble.ASMList = [
+    trap_routine: Routine = [
         # Accumulator holds the item (trap) ID
         inst.LDA(mem.ITEM_RCV_ADDR, am.LNG),
         inst.REP(0x20),  # 16 bit mode
@@ -45,7 +46,7 @@ def _patch_ap_item_handling(rom: JPRom):
     trap_routine_addr = rom.reserve(len(trap_routine_assembled))
 
     # Egg handling routine
-    egg_routine: assemble.ASMList = [
+    egg_routine: Routine = [
         inst.REP(0x20),
         # Decrement the eggs-remaining counter
         inst.LDA(mem.EGG_CNT_ADDR, am.LNG),
@@ -67,7 +68,7 @@ def _patch_ap_item_handling(rom: JPRom):
     egg_routine_assembled = assemble.assemble(egg_routine)
     egg_routine_addr = rom.reserve(len(egg_routine_assembled))
 
-    nerve_gas_routine: assemble.ASMList = [
+    nerve_gas_routine: Routine = [
         inst.REP(0x20),
         inst.LDA(mem.NERVE_GAS_FLAG_ADDR, am.LNG),
         inst.ORA(mem.HAS_NERVE_GAS, am.IMM16),
@@ -80,7 +81,7 @@ def _patch_ap_item_handling(rom: JPRom):
     # ID cards are 16 bit flags, but we've split them in half to denote
     # the location being checked and the item being acquired.
     # Item ID from AP will be in A.
-    id_card_routine: assemble.ASMList = [
+    id_card_routine: Routine = [
         # Isolate the card index
         inst.LDA(mem.ITEM_RCV_ADDR, am.LNG),
         inst.AND(0x0F, am.IMM8),
@@ -104,7 +105,7 @@ def _patch_ap_item_handling(rom: JPRom):
     #       indicator word at 0x7E16B5 to set this correctly if we get
     #       a battery for the current building.
     #       Though this will be a fair bit of code.
-    battery_routine: assemble.ASMList = [
+    battery_routine: Routine = [
         # Isolate the battery index
         inst.LDA(mem.ITEM_RCV_ADDR, am.LNG),
         inst.AND(0x0F, am.IMM8),
@@ -120,7 +121,7 @@ def _patch_ap_item_handling(rom: JPRom):
     battery_routine_assembled = assemble.assemble(battery_routine)
     battery_routine_addr = rom.reserve(len(battery_routine_assembled))
 
-    filler_routine: assemble.ASMList = [
+    filler_routine: Routine = [
         inst.LDA(mem.ITEM_RCV_ADDR, am.LNG),
         inst.REP(0x20),
         # Check/handle first aid kits
@@ -155,7 +156,7 @@ def _patch_ap_item_handling(rom: JPRom):
 
     # This is the entry point for the AP item handling routine
     # We start out in 8 bit accum and reg mode
-    item_routine: assemble.ASMList = [
+    item_routine: Routine = [
         inst.REP(0x10),  # 16 bit index registers
         inst.SEP(0x20),  # 8 bit accumulator
         # Sometimes the B accumulator still has junk data in it, which can
@@ -230,7 +231,7 @@ def _patch_ap_item_handling(rom: JPRom):
     # are part of separate loops.
     # Create a jump target for each that will call the function we're replacing
     # before jumping to the item handling routine.
-    ow_trampoline: assemble.ASMList = [
+    ow_trampoline: Routine = [
         inst.JSL(0x81C63A),  # Call the thing we're replacing
         inst.JSL(rom.to_cpu_addr(item_routine_addr)),
         inst.RTL(),
@@ -239,7 +240,7 @@ def _patch_ap_item_handling(rom: JPRom):
     ow_tramp_addr = rom.reserve(len(ow_tramp_assembled))
     rom.write(ow_tramp_addr, ow_tramp_assembled)
 
-    indoor_trampoline: assemble.ASMList = [
+    indoor_trampoline: Routine = [
         inst.JSL(0xA48E68),  # Call the thing we're replacing
         inst.JSL(rom.to_cpu_addr(item_routine_addr)),
         inst.RTL(),
@@ -249,10 +250,10 @@ def _patch_ap_item_handling(rom: JPRom):
     rom.write(indoor_tramp_addr, indoor_tramp_assembled)
 
     # Install the indoor/outdoor hooks
-    ow_hook: assemble.ASMList = [inst.JSL(rom.to_cpu_addr(ow_tramp_addr))]
+    ow_hook: Routine = [inst.JSL(rom.to_cpu_addr(ow_tramp_addr))]
     rom.write(0x00834E, assemble.assemble(ow_hook))
 
-    indoor_hook: assemble.ASMList = [inst.JSL(rom.to_cpu_addr(indoor_tramp_addr))]
+    indoor_hook: Routine = [inst.JSL(rom.to_cpu_addr(indoor_tramp_addr))]
     rom.write(0x120551, assemble.assemble(indoor_hook))
 
 
@@ -271,7 +272,7 @@ def _patch_door_locks(rom: JPRom):
     In order to separate out owning the ID card from checking the ID card
     location, location collected is stored as 0x00FF, and owning is 0xFF00
     """
-    routine: assemble.ASMList = [
+    routine: Routine = [
         # Reimplement the stuff we deleted to make a jump point
         inst.ASL(mode=am.NO_ARG),
         inst.AND(0x00FE, am.IMM16),
@@ -287,7 +288,7 @@ def _patch_door_locks(rom: JPRom):
 
     hook_addr_doors = 0x123F6F
     hook_addr_elevators = 0x1244F0
-    hook: assemble.ASMList = [
+    hook: Routine = [
         inst.NOP(),
         inst.NOP(),
         inst.NOP(),
@@ -314,7 +315,7 @@ def _patch_id_card_pickup(rom: JPRom):
     id_table_base = 0x7E0253
 
     # Patch the item sprite loading
-    routine: assemble.ASMList = [
+    routine: Routine = [
         inst.LDA(id_table_base, am.LNG_X),
         inst.AND(mem.CHECKED_ID_CARD_LOC, am.IMM16),
         inst.RTL(),
@@ -325,13 +326,13 @@ def _patch_id_card_pickup(rom: JPRom):
     rom.write(patch_addr, assembled_bytes)
 
     hook_addr = 0x10A377
-    hook: assemble.ASMList = [inst.JSL(rom.to_cpu_addr(patch_addr), am.LNG)]
+    hook: Routine = [inst.JSL(rom.to_cpu_addr(patch_addr), am.LNG)]
 
     rom.write(hook_addr, assemble.assemble(hook))
 
     # Patch indoor ID card item pickup
     # Replace the LDA 0xFFFF with LDA 0x00FF
-    pickup_patch: assemble.ASMList = [
+    pickup_patch: Routine = [
         inst.TAX(),
         inst.LDA(id_table_base, am.LNG_X),
         inst.ORA(mem.CHECKED_ID_CARD_LOC, am.IMM16),
@@ -343,12 +344,12 @@ def _patch_id_card_pickup(rom: JPRom):
 
     pickup_hook_addr = 0x10A38B
     # Now install the hook for the indoor ID pickup patch
-    id_pickup_hook: assemble.ASMList = [inst.JSL(rom.to_cpu_addr(patch_addr))]
+    id_pickup_hook: Routine = [inst.JSL(rom.to_cpu_addr(patch_addr))]
     rom.write(pickup_hook_addr, assemble.assemble(id_pickup_hook))
 
     # Patch the Hammond ID card pickup
     # This is the only ID card on the overworld
-    hammond_id_patch: assemble.ASMList = [
+    hammond_id_patch: Routine = [
         inst.TAX(),
         # Index is based on WRAM start, not id table start
         inst.LDA(0x7E0000, am.LNG_X),
@@ -362,7 +363,7 @@ def _patch_id_card_pickup(rom: JPRom):
     rom.write(patch_addr, assembled_bytes)
 
     hammond_id_hook_addr = 0x004321
-    hammond_id_hook: assemble.ASMList = [
+    hammond_id_hook: Routine = [
         inst.NOP(),
         inst.NOP(),
         inst.JSL(rom.to_cpu_addr(patch_addr)),
@@ -383,7 +384,7 @@ def _patch_battery_pickup(rom: JPRom):
     and 0xF0 means the battery item has been obtained.
     """
     # Patch the routine for picking up batteries
-    batt_loc_routine: assemble.ASMList = [
+    batt_loc_routine: Routine = [
         inst.LDA(mem.BATT_TABLE_START, am.LNG_X),
         inst.ORA(mem.CHECKED_BATT_LOC, am.IMM8),
         inst.STA(mem.BATT_TABLE_START, am.LNG_X),
@@ -395,7 +396,7 @@ def _patch_battery_pickup(rom: JPRom):
     rom.write(patch_addr, assembled_bytes)
 
     batt_loc_hook_addr = 0x10A65F
-    batt_loc_hook: assemble.ASMList = [
+    batt_loc_hook: Routine = [
         inst.JSL(rom.to_cpu_addr(patch_addr)),
         inst.REP(0x20),
     ]
@@ -406,7 +407,7 @@ def _patch_battery_pickup(rom: JPRom):
 
     # Patch the routine that checks battery status on building entry
     batt_load_hook_addr = 0x12007E
-    batt_load_routine: assemble.ASMList = [
+    batt_load_routine: Routine = [
         # This will cause 0x0F to be stored in the battery status byte instead
         # of 0xFF.  This is fine since dark rooms just check for non-zero.
         inst.AND(mem.HAS_BATT, am.IMM16)
@@ -416,11 +417,11 @@ def _patch_battery_pickup(rom: JPRom):
     # Patch the routine that determines whether the battery sprite should
     # appear on the ground.
     # Replace the AND(0x00FF)
-    sprite_load_routine: assemble.ASMList = [inst.AND(0x00F0, am.IMM16)]
+    sprite_load_routine: Routine = [inst.AND(0x00F0, am.IMM16)]
     rom.write(0x10A636, assemble.assemble(sprite_load_routine))
 
 
-def _patch_nerve_gas(rom: JPRom):
+def _patch_nerve_gas(rom: JPRom):  # pyright: ignore[reportUnusedFunction]
     """
     Split the nerve gas flag into a collected and owned pair.
 
@@ -435,7 +436,7 @@ def _patch_nerve_gas(rom: JPRom):
     #       has the nerve gas item in inventory.
 
     # Modify the nerve gas pickup code
-    nerve_gas_routine: assemble.ASMList = [
+    nerve_gas_routine: Routine = [
         inst.JSL(0xA4DF0D),
         inst.LDA(mem.CHECKED_NERVE_GAS_LOC, am.IMM16),
         inst.STA(mem.NERVE_GAS_FLAG_ADDR, am.LNG),
@@ -447,11 +448,11 @@ def _patch_nerve_gas(rom: JPRom):
     rom.write(patch_addr, assembled_bytes)
 
     nerve_gas_hook_addr = 0x10A6FC
-    nerve_gas_hook: assemble.ASMList = [inst.JSL(rom.to_cpu_addr(patch_addr)), inst.NOP(), inst.NOP(), inst.NOP()]
+    nerve_gas_hook: Routine = [inst.JSL(rom.to_cpu_addr(patch_addr)), inst.NOP(), inst.NOP(), inst.NOP()]
     rom.write(nerve_gas_hook_addr, assemble.assemble(nerve_gas_hook))
 
     # Modify the code to deploy the nerve gas in the raptor nest
-    ng_deploy_routine: assemble.ASMList = [
+    ng_deploy_routine: Routine = [
         # Load the nerve gas flag and isolate the part that says
         # we actually have the item.
         inst.LDA(mem.NERVE_GAS_FLAG_ADDR, am.LNG),
@@ -470,11 +471,11 @@ def _patch_nerve_gas(rom: JPRom):
     rom.write(deploy_addr, assembled_deploy_routine)
 
     # Jump to our new routine to load the modified nerve gas flag.
-    ng_patch: assemble.ASMList = [inst.JMP(rom.to_cpu_addr(deploy_addr), am.LNG), inst.NOP()]
+    ng_patch: Routine = [inst.JMP(rom.to_cpu_addr(deploy_addr), am.LNG), inst.NOP()]
     rom.write(0x10A68A, assemble.assemble(ng_patch))
 
 
-def _add_ap_logo_tiles(rom: JPRom):
+def _add_ap_logo_tiles(rom: JPRom):  # pyright: ignore[reportUnusedFunction]
     """
     Overwrite the overworld egg tiles with the AP logo.
     """
@@ -502,7 +503,7 @@ def _patch_egg_pickup(rom: JPRom, eggs_required: int):
 
     # TODO: Maybe hijack the text box here for an AP item related message
     #       instead of the default egg counter?
-    routine: assemble.ASMList = [inst.LDA(0x0001, am.IMM16)]
+    routine: Routine = [inst.LDA(0x0001, am.IMM16)]
     rom.write(0x004E52, assemble.assemble(routine))
 
     # Set the user configured number of eggs required to complete the game
@@ -532,7 +533,7 @@ def _patch_in_game_byte(rom: JPRom):
     #       And when leaving buildings?
     #       This is probably ok?  Investigate.
 
-    routine: assemble.ASMList = [
+    routine: Routine = [
         # These STZs were erased to make room for our subroutine call
         inst.STZ(0x9A, am.DIR),
         inst.STZ(0x9C, am.DIR),
@@ -546,7 +547,7 @@ def _patch_in_game_byte(rom: JPRom):
     patch_addr = rom.reserve(len(assembled_routine))
     rom.write(patch_addr, assembled_routine)
 
-    patch: assemble.ASMList = [inst.JSL(rom.to_cpu_addr(patch_addr))]
+    patch: Routine = [inst.JSL(rom.to_cpu_addr(patch_addr))]
     # This gets installed near the end of initialization, shortly before
     # the game enters its main loop.
     rom.write(0x00829C, assemble.assemble(patch))

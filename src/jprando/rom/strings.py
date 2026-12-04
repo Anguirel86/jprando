@@ -71,7 +71,7 @@ def encode_text(text: str, font: dict[str, int]) -> list[int]:
     """
     Encode a string using the specified font.
     """
-    entries = []
+    entries: list[int] = []
 
     for char in text:
         if char not in font:

@@ -1,5 +1,6 @@
 from jprando.asm import assemble
 from jprando.asm import instructions as inst
+from jprando.patches import Routine
 from jprando.rom import memory as mem
 from jprando.rom.jprom import JPRom
 
@@ -21,7 +22,7 @@ def patch_health_regen(rom: JPRom):
     jump_rom_addr_ow = 0x32D3
     jump_rom_addr_inside = 0x7CCA
 
-    routine: assemble.ASMList = [
+    routine: Routine = [
         inst.LDA(mem.DAMAGE_TAKEN_ADDR, am.LNG),
         inst.CMP(0x0000, am.IMM16),
         inst.BEQ("health_regen_end"),  # Health is already full
@@ -54,7 +55,7 @@ def patch_health_regen(rom: JPRom):
     rom.write(patch_addr, assembled_bytes)
 
     # Patch the original routines to call the new function
-    jump_patch: assemble.ASMList = [
+    jump_patch: Routine = [
         inst.JSL(cpu_addr, am.LNG),
     ]
 
@@ -134,7 +135,7 @@ def patch_start_sel_warp(rom: JPRom):
     """
     # Check the current raw state of the controller to see if start is pressed
     # then check the new button mask to see if select is pressed
-    routine: assemble.ASMList = [
+    routine: Routine = [
         # Call the bit we're replacing with the hook
         inst.JSL(0x80A3D9, am.LNG),
         # Check if start is being pressed
@@ -167,7 +168,7 @@ def patch_start_sel_warp(rom: JPRom):
     rom.write(addr, assembled)
 
     hook_addr: int = 0x83BF
-    hook: assemble.ASMList = [
+    hook: Routine = [
         inst.JSL(rom.to_cpu_addr(addr), am.LNG),
     ]
     rom.write(hook_addr, assemble.assemble(hook))
