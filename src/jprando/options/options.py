@@ -55,7 +55,7 @@ class QoLFlags:
     )
     warp_home:bool = field(
         default=False,
-        metadata={"help": "Hold start and press select to warp back to the start or to the building entrance when inside"}
+        metadata={"help": "Hold start and press select to warp back to the start or the building entrance when inside"}
     )
 
     def validate(self) -> bool:
@@ -153,18 +153,36 @@ def _extract_args(obj: OptionDataclassType, settings: dict):
     hints = get_type_hints(type(obj))
 
     for f in fields(obj):
-        field_type = hints[f.name]
-        if field_type is int or field_type is bool:
-            # TODO: Handle non int/bool values (enum choice, etc.)
-           if f.name in settings:
-               setattr(obj, f.name, field_type(settings[f.name]))
-        elif isinstance(f.default, Enum):
-            if f.name in settings:
-                enum_type = type(f.default)
-                setattr(obj, f.name, enum_type[settings[f.name].upper()])
-        else:
-            _extract_args(getattr(obj, f.name), settings)
 
+        field_type = hints[f.name]
+        # Handle nested dataclasses
+        if is_dataclass(field_type):
+            _extract_args(getattr(obj, f.name), settings)
+            continue
+
+        # Setting isn't specified, skip it and move on, it will get its default value.
+        if f.name not in settings:
+            continue
+
+        value = settings[f.name]
+        if field_type is bool:
+            if not isinstance(value, bool):
+                raise OptionsException(f"Expected bool for {f.name} but got {type(value).__name__}")
+            setattr(obj, f.name, value)
+        elif field_type is int:
+            # Explicitly exclude bools since they are a subclass of int
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise OptionsException(f"Expected int for {f.name} but got {type(value).__name__}")
+            setattr(obj, f.name, value)
+        elif isinstance(field_type, type) and issubclass(field_type, Enum):
+            try:
+                setattr(obj, f.name, field_type[value.upper()])
+            except (AttributeError, KeyError) as e:
+                raise OptionsException(f"Invalid enum value for {f.name}: {value}") from e
+        else:
+            raise OptionsException(f"Invalid field type: {field_type}")
+
+    # Run the object's options validation routine to make sure all values are good.
     obj.validate()
 
 def _get_option_names(obj: OptionDataclassType) -> set[str]:
@@ -221,7 +239,7 @@ def parse_settings_file(file_path: str | Path, flags: JPFlags):
           that sub-objects in the flags can't re-use names. This is worth it
           so that user's don't have to worry about toml sub-sections.
     """
-    with open(file_path, "r", encoding="utf-8") as file:
+    with open(file_path, encoding="utf-8") as file:
         buffer = io.StringIO(file.read())
         parse_settings_file_data(buffer, flags)
 

@@ -103,6 +103,9 @@ class JPRom:
         """
         Write the given data starting at the given address.
         """
+        if addr < 0:
+            raise JPRomException(f"Invalid start address. Cannot be less than zero: {addr}")
+
         end = addr + len(data) - 1
         if end >= self._ROM_SIZE:
             raise JPRomException(f"Attempt to write beyond the ROM bounds: {end}")
@@ -140,7 +143,7 @@ class JPRom:
               block with enough space will be chosen automatically.
         """
         reserved_addr = self.free_space_manager.reserve(requested_size, addr)
-        if name != None:
+        if name is not None:
             self.symbols.register_symbol(name, reserved_addr, requested_size)
 
         return reserved_addr
@@ -157,7 +160,15 @@ class JPRom:
         """
         # Calculate the ROM checksum and complement and write them
         # to the SNES header.
-        checksum = sum(self._rom_buf.getbuffer()) & 0xFFFF
+        #
+        # NOTE: Count the new banks twice.
+        #       Because the ROM was only expanded to 3MB instead of the full 4, the
+        #       data in banks C0-DF get mirrored into E0-FF on real hardware. We don't
+        #       need to actually mirror the data in the file, but the checksum does need
+        #       to account for the mirroring.
+        sum_first_2mb = sum(self._rom_buf.getbuffer()[0:0x200000])
+        sum_mirror_new_banks = 2 * sum(self._rom_buf.getbuffer()[0x200000:])
+        checksum = (sum_first_2mb + sum_mirror_new_banks) & 0xFFFF
         complement = checksum ^ 0xFFFF
 
         self.write(0x7FDE, checksum.to_bytes(

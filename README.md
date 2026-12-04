@@ -1,4 +1,4 @@
-# Jurasic Park Randomizer
+# Jurassic Park Randomizer
 
 Core implementation of the randomizer for the 1993 SNES Jurassic Park by Ocean Software.
 

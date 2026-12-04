@@ -2,10 +2,13 @@ import argparse
 import io
 import tempfile
 import unittest
+from dataclasses import dataclass
 from pathlib import Path
 
 from jprando.options.options import (
     JPFlags,
+    OptionsException,
+    _extract_args,
     get_arg_parser,
     parse_settings_file,
     parse_settings_file_data,
@@ -230,5 +233,69 @@ entrance_rando = true
             self.assertTrue(flags.entrance_rando)
 
 
+class TestExtractArgsValidation(unittest.TestCase):
+  """Tests for type checking, enum parsing, and validation in _extract_args."""
+
+  def test_rejects_bool_for_integer_field(self):
+    # bool is a subclass of int in Python; verify it is rejected for int fields
+    data = io.StringIO("eggs_required = true\n")
+    flags = JPFlags()
+
+    with self.assertRaises(OptionsException):
+      parse_settings_file_data(data, flags)
+
+  def test_rejects_string_for_integer_field(self):
+    data = io.StringIO('eggs_required = "10"\n')
+    flags = JPFlags()
+
+    with self.assertRaises(OptionsException):
+      parse_settings_file_data(data, flags)
+
+  def test_rejects_integer_for_boolean_field(self):
+    data = io.StringIO("entrance_rando = 1\n")
+    flags = JPFlags()
+
+    with self.assertRaises(OptionsException):
+      parse_settings_file_data(data, flags)
+
+  def test_rejects_string_for_boolean_field(self):
+    data = io.StringIO('entrance_rando = "true"\n')
+    flags = JPFlags()
+
+    with self.assertRaises(OptionsException):
+      parse_settings_file_data(data, flags)
+
+  def test_rejects_invalid_nested_boolean_field(self):
+    data = io.StringIO('infinite_ammo = "yes"\n')
+    flags = JPFlags()
+
+    with self.assertRaises(OptionsException):
+      parse_settings_file_data(data, flags)
+
+  def test_rejects_unknown_option_in_settings(self):
+    data = io.StringIO("not_a_real_option = true\n")
+    flags = JPFlags()
+
+    with self.assertRaises(OptionsException):
+      parse_settings_file_data(data, flags)
+
+  def test_runs_dataclass_validation_on_out_of_range_eggs(self):
+    data = io.StringIO("eggs_required = 99\n")
+    flags = JPFlags()
+
+    with self.assertRaises(OptionsException):
+      parse_settings_file_data(data, flags)
+
+  def test_rejects_unsupported_field_type(self):
+    @dataclass
+    class UnsupportedFlags:
+      unsupported_field: float = 1.5
+
+      def validate(self) -> bool:
+        return True
+
+    flags = UnsupportedFlags()
+    with self.assertRaises(OptionsException):
+      _extract_args(flags, {"unsupported_field": 2.5})
 if __name__ == "__main__":
     unittest.main()

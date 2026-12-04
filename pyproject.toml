@@ -10,7 +10,7 @@ authors = [
 ]
 description = "Randomizer for the 1993 SNES Jurassic Park"
 readme = "README.md"
-requires-python = ">= 3.11"
+requires-python = ">= 3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
@@ -21,3 +21,21 @@ license-files = ["LICEN[CS]E*"]
 [project.urls]
 Homepage = "https://github.com/anguirel86/jprando"
 Issues = "https://github.com/anguirel86/jprando/issues"
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"  # Match your project's Python version
+
+[tool.ruff.lint]
+# E/W = pycodestyle, F = Pyflakes, I = isort (import sorting), B = flake8-bugbear, UP = pyupgrade
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

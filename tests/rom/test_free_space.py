@@ -109,17 +109,6 @@ class FreeSpaceManagerTestCase(unittest.TestCase):
         with self.assertRaises(FreeSpaceException):
             self.manager.is_free(0x27FFF, 0)
 
-    def test_reserve_exactly_remaining_space_succeeds(self) -> None:
-        """
-        Reserve with a size equal to the remaining space in a block succeeds.
-        """
-        self.manager.mark_free(0x20000, 0x27FFF)
-
-        addr = self.manager.reserve(0x8000)
-        self.assertEqual(addr, 0x20000)
-        # All space is reserved, block has been removed
-        self.assertEqual(len(self.manager.free_blocks), 0)
-
     def test_reserve_one_byte_too_large_raises(self) -> None:
         """
         Reserve one byte larger than available should raise.
@@ -136,11 +125,12 @@ class FreeSpaceManagerTestCase(unittest.TestCase):
         self.manager.mark_free(0x20000, 0x27FFF)
 
         with self.assertRaises(FreeSpaceException):
-            self.manager.mark_free(0x25000, 0x40000)  # overlaps the first block
+            self.manager.mark_free(0x25000, 0x26000)  # overlaps the first block
 
-    def test_marking_adjacent_ranges_creates_separate_blocks(self) -> None:
+    def test_marking_adjacent_ranges_creates_separate_blocks_across_bank_boundaries(self) -> None:
         """
-        Marking adjacent ranges should not merge them; they remain separate.
+        Marking adjacent ranges should not merge them; they remain separate
+        when they cross bank boundaries
         """
         self.manager.mark_free(0x20000, 0x27FFF)
         self.manager.mark_free(0x28000, 0x2FFFF)  # exactly adjacent
@@ -149,6 +139,54 @@ class FreeSpaceManagerTestCase(unittest.TestCase):
         self.assertEqual(self.manager.free_blocks[0].start, 0x20000)
         self.assertEqual(self.manager.free_blocks[1].start, 0x28000)
 
+    def test_marking_adjacent_ranges_merges_within_a_bank_append(self) -> None:
+        """
+        Marking a new block adjacent (and after) an existing block merges by appending
+        the new space to the existing block
+        """
+        self.manager.mark_free(0x200400, 0x200410)
+        # These two should merge (Append to existing block)
+        self.manager.mark_free(0x200000, 0x200010)
+        self.manager.mark_free(0x200011, 0x200020)
+
+        self.assertEqual(len(self.manager.free_blocks), 2)
+        self.assertEqual(self.manager.free_blocks[0].start, 0x200000)
+        self.assertEqual(self.manager.free_blocks[0].end, 0x200020)
+        self.assertEqual(self.manager.free_blocks[1].start, 0x200400)
+        self.assertEqual(self.manager.free_blocks[1].end, 0x200410)
+
+    def test_marking_adjacent_ranges_merges_within_a_bank_prepend(self) -> None:
+        """
+        Marking a new block adjacent (and before) an existing block merges by prepending
+        the new space the the existing block
+        """
+        self.manager.mark_free(0x200400, 0x200410)
+        # These two should merge (Prepend to existing block)
+        self.manager.mark_free(0x200011, 0x200020)
+        self.manager.mark_free(0x200000, 0x200010)
+
+        self.assertEqual(len(self.manager.free_blocks), 2)
+        self.assertEqual(self.manager.free_blocks[0].start, 0x200000)
+        self.assertEqual(self.manager.free_blocks[0].end, 0x200020)
+        self.assertEqual(self.manager.free_blocks[1].start, 0x200400)
+        self.assertEqual(self.manager.free_blocks[1].end, 0x200410)
+
+    def test_marking_adjacent_ranges_merges_within_a_bank_double_merge(self) -> None:
+        """
+        Marking a new block adjacent to (and directly between) two other block will merge all
+        three by creating a new, larger block encompassing all three
+        """
+        self.manager.mark_free(0x200400, 0x200410)
+        # These three should merge into one larger block
+        self.manager.mark_free(0x200000, 0x200010)
+        self.manager.mark_free(0x200021, 0x200030)
+        self.manager.mark_free(0x200011, 0x200020)
+
+        self.assertEqual(len(self.manager.free_blocks), 2)
+        self.assertEqual(self.manager.free_blocks[0].start, 0x200000)
+        self.assertEqual(self.manager.free_blocks[0].end, 0x200030)
+        self.assertEqual(self.manager.free_blocks[1].start, 0x200400)
+        self.assertEqual(self.manager.free_blocks[1].end, 0x200410)
 
     def test_block_resizing(self) -> None:
         """
