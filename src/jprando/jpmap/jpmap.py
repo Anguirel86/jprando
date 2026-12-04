@@ -15,14 +15,17 @@ from jprando.jpmap.entrancetypes import (
     OWEntrance,
 )
 
-Reward: TypeAlias = Event | IDCard | Battery | Item | None
-Events: TypeAlias = list[Event] | None
-Rules: TypeAlias = list[list[Reward]] | None
-Rewards: TypeAlias = list[Reward] | None
-Connectors: TypeAlias = list["Connector"]
-MapNodes: TypeAlias = dict[JPRegion, "MapNode"]
-Locations: TypeAlias = list[Location] | None
-TreasureMap: TypeAlias = dict[Location, Reward]
+# Using TypeAlias rather than type for python 3.11 backward compatibility.
+# Archipelago apworlds are supposed to support back to 3.11 currently.
+# TODO: Update to type one min version support is 3.12+
+Reward: TypeAlias = Event | IDCard | Battery | Item | None  # noqa: UP040
+Events: TypeAlias = list[Event] | None  # noqa: UP040
+Rules: TypeAlias = list[list[Reward]] | None  # noqa: UP040
+Rewards: TypeAlias = list[Reward] | None  # noqa: UP040
+Connectors: TypeAlias = list["Connector"]  # noqa: UP040
+MapNodes: TypeAlias = dict[JPRegion, "MapNode"]  # noqa: UP040
+Locations: TypeAlias = list[Location] | None  # noqa: UP040
+TreasureMap: TypeAlias = dict[Location, Reward]  # noqa: UP040
 
 _NULL_ACCESS_RULE = None
 _REVERSIBLE = True

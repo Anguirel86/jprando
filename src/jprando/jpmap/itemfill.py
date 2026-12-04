@@ -39,7 +39,7 @@ class AssumedItemFill:
 
     This process is repeated until all items have been placed.
     """
-    _num_attempts: int = 25;  # TODO: Make this configurable?
+    _num_attempts: int = 25  # TODO: Make this configurable?
 
     def place_items(self, rng: Random, map_data: jpmap.MapData) -> bool:
         """
