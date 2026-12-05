@@ -150,13 +150,20 @@ def _patch_life_counter(rom: JPRom, qol_flags: QoLFlags) -> None:
             # If the warp flag is set high, skip
             inst.LDA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
             inst.BIT(mem.CUSTOM_FLAG_WARP_BIT, am.IMM16),
-            inst.BEQ("done"),  # Flag not set, decrement a life
-            inst.DEC(0x7E02A3, am.LNG),
+            inst.BNE("done"),
+            # Flag not set, decrement a life
+            # DEC doesn't have a LNG address mode, so use the accumulator
+            inst.LDA(mem.LIVES_REMAINING, am.LNG),
+            inst.DEC(mode=am.NO_ARG),
+            inst.STA(mem.LIVES_REMAINING, am.LNG),
             "done",
             # Unset the warp bit
             inst.LDA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
-            inst.ORA((~mem.CUSTOM_FLAG_WARP_BIT) & 0xFFFF, am.IMM16),
+            inst.AND((~mem.CUSTOM_FLAG_WARP_BIT) & 0xFFFF, am.IMM16),
             inst.STA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
+            # Load the lives remaining so the original code we're jumping back to
+            # behaves as expected
+            inst.LDA(mem.LIVES_REMAINING, am.LNG),
             inst.RTL(),
         ]
 
@@ -182,36 +189,105 @@ def _patch_start_sel_warp(rom: JPRom, qol_flags: QoLFlags) -> None:
     starting position at the park gates.  When used in a building,
     this will warp the player outside to the building entrance.
 
-    -- From the game's outdoor main loop
-    8183B3  A9 02          LDA #$02
-    8183B5  C2 20          REP #$20
-    8183B7  22 59 9B 83    JSL $839B59
-    8183BB  22 DA 9A 83    JSL $839ADA
-    8183BF  22 D9 A3 80    JSL $80A3D9 -- Hook here. (ROM addr 0x83BF)
-                                       -- Most controller handling happens in this function
-    8183C3  22 58 B3 80    JSL $80B358
-    8183C7  22 BB A1 83    JSL $83A1BB
-    8183CB  22 E8 F7 80    JSL $80F7E8
+    NOTE: Home warp will only work on the player 1 controller.
+
+    -- When the game is paused on the overworld, this is from the
+    -- routine that looks for unpause.  No other input processing
+    -- happens when paused.
+    81844B  C2 30          REP #$30
+    ------ Hook here for overworld warp
+    81844D  AD F1 0A       LDA $0AF1   -- Load new button mask
+    818450  29 00 10       AND #$1000  -- Check if start is newly pressed
+    818453  F0 27          BEQ $81847C -- Jump over the unpause code
+    ------ End hook
+    818455  9C 1D 0B       STZ $0B1D   -- Start of unpause code
+
+
+    -- When the game is paused in a building, this code runs regardless of
+    -- pause state and checks for the select button.
+    80FC96  C2 30          REP #$30
+    ------ Hook here for indoor maps
+    80FC98  AD 8B 02       LDA $028B
+    80FC9B  F0 16          BEQ $80FCB3
+    80FC9D  A5 18          LDA $18
+    80FC9F  29 00 20       AND #$2000  -- Check the select button
+    ------ End hook
+    80FCA2  F0 0F          BEQ $80FCB3
+    80FCA4  AD 7D 03       LDA $037D
+    80FCA7  49 FF FF       EOR #$FFFF
     """
     if not qol_flags.warp_home:
         return
 
+    # 0x7E0016 is the raw state of the controller.  Check that for the start button since
+    # it will show up whether it is newly pressed or being held.
+    # 0x7E0018 holds the newly pressed button mask. Check that for select so we only fire
+    # the warp routine once on a fresh press.
+    indoor_warp: Routine = [
+        # Check for the start button
+        inst.LDA(0x7E0016, am.LNG),
+        inst.AND(0x1000, am.IMM16),
+        inst.BEQ("no_warp"),
+        # Check for the select button
+        inst.LDA(0x7E0018, am.LNG),
+        inst.AND(0x2000, am.IMM16),
+        inst.BEQ("no_warp"),
+        # Player pressed the warp button combination.  Set the warp flag and
+        # force a player death (deal dark room damage).
+        # The warp flag will prevent life loss when the map reloads.
+        inst.LDA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
+        inst.ORA(mem.CUSTOM_FLAG_WARP_BIT, am.IMM16),
+        inst.STA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
+        inst.LDA(0x0200, am.IMM16),
+        inst.STA(mem.DAMAGE_TAKEN_ADDR, am.LNG),
+        # Unset the pause flag
+        inst.LDA(0x0000, am.IMM16),
+        inst.STA(0x7E16C5, am.LNG),
+        # Dummy out A so that the original callsite doesn't switch weapons
+        inst.LDA(0x0000, am.IMM16),
+        inst.BRA("done"),
+        "no_warp",
+        # This is basically what our patch replaces
+        # Normally it only runs if the user has a primary weapon
+        inst.LDA(0x7E028B, am.LNG),
+        inst.BEQ("no_primary_weapon"),
+        inst.LDA(0x7E0018, am.LNG),
+        inst.AND(0x2000, am.IMM16),
+        inst.BRA("done"),
+        "no_primary_weapon",
+        inst.JMP(0x80FCB3, am.LNG),
+        "done",
+        inst.JMP(0x80FCA2, am.LNG),
+    ]
+
+    indoor_warp_assembled = assemble.assemble(indoor_warp)
+    addr = rom.reserve(len(indoor_warp_assembled), name="Patch: Start-Sel Warp - Indoor")
+    rom.write(addr, indoor_warp_assembled)
+
+    indoor_hook_addr = rom.from_cpu_addr(0x80FC98)
+    indoor_hook: Routine = [inst.JMP(rom.to_cpu_addr(addr), am.LNG)]
+    rom.write_patch_with_padding(indoor_hook_addr, indoor_hook_addr + 10, assemble.assemble(indoor_hook))
+
     # Check the current raw state of the controller to see if start is pressed
-    # then check the new button mask to see if select is pressed
-    routine: Routine = [
-        # Call the bit we're replacing with the hook
-        inst.JSL(0x80A3D9, am.LNG),
-        # Check if start is being pressed
+    # then check the new button mask to see if select is pressed.
+    # Instead of a JSL patch, this will be handled with long jumps to better preserve
+    # the branch structure of the original code we are hooking into.
+    ow_warp: Routine = [
+        # Check if start is being held
         inst.LDA(0x7E0AEF, am.LNG),
         inst.AND(0x1000, am.IMM16),
-        inst.BEQ("done"),
-        # Start is being pressed, now check for select
+        inst.BEQ("no_warp"),
+        # Start is being pressed, now check for a new select press
         inst.LDA(0x7E0AF1, am.LNG),
         inst.AND(0x2000, am.IMM16),
-        inst.BEQ("done"),
+        inst.BEQ("no_warp"),
         # start + select are being pressed, warp the player
         # Load the coordinates for the park gates
-        # x = 0x0805, y = 0925
+        # NOTE: Elevation (z) also has to be reset to ground level otherwise the player
+        #       can rewpawn with a bad elevation and softlock.
+        # x = 0x0805, y = 0x0925, z = 0x0800
+        inst.LDA(0x0800, am.IMM16),
+        inst.STA(0x7E0E33, am.LNG),
         inst.LDA(0x0805, am.IMM16),
         inst.STA(0x7E0E35, am.LNG),
         inst.LDA(0x0925, am.IMM16),
@@ -220,24 +296,32 @@ def _patch_start_sel_warp(rom: JPRom, qol_flags: QoLFlags) -> None:
         # before warping back to the park gates.
         inst.LDA(0x0286, am.IMM16),
         inst.STA(0x7E4B9A, am.LNG),
-        # Set our cursom warp flag so the player doesn't lose a life on map reload
+        # Set our custom warp flag so the player doesn't lose a life on map reload
         inst.LDA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
         inst.ORA(mem.CUSTOM_FLAG_WARP_BIT, am.IMM16),
         inst.STA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
-        "done",
-        inst.RTL(),
+        inst.BRA("unpause", am.REL_8),
+        "no_warp",
+        # Recreate the code we're replacing with the hook
+        # Modified slightly to account for long jumps instead of branch
+        inst.LDA(0x7E0AF1, am.LNG),
+        inst.AND(0x1000, am.IMM16),
+        inst.BEQ("still_paused"),  # Start not pressed
+        "unpause",
+        inst.JMP(0x818455, am.LNG),  # Jump to unpause code
+        "still_paused",
+        inst.JMP(0x81847C, am.LNG),
     ]
 
-    # NOTE: Pause is eating our input, so the player has to pause the game first to
-    #       execute the warp feature.  Re-evaluate the hook placement.
-    assembled = assemble.assemble(routine)
-    addr = rom.reserve(len(assembled), name="Patch: Start-Sel Warp - Overworld")
-    rom.write(addr, assembled)
+    ow_warp_assembled = assemble.assemble(ow_warp)
+    addr = rom.reserve(len(ow_warp_assembled), name="Patch: Start-Sel Warp - Overworld")
+    rom.write(addr, ow_warp_assembled)
 
-    hook: Routine = [
-        inst.JSL(rom.to_cpu_addr(addr), am.LNG),
+    ow_hook_addr = rom.from_cpu_addr(0x81844D)
+    ow_hook: Routine = [
+        inst.JMP(rom.to_cpu_addr(addr), am.LNG),
     ]
-    rom.write(rom.from_cpu_addr(0x8183BF), assemble.assemble(hook))
+    rom.write_patch_with_padding(ow_hook_addr, ow_hook_addr + 8, assemble.assemble(ow_hook))
 
 
 def apply_qol_patches(rom: JPRom, qol_flags: QoLFlags) -> None:

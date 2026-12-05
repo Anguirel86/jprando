@@ -1,5 +1,9 @@
+import logging
 from dataclasses import dataclass
 from enum import Enum, auto
+from typing import override
+
+symbol_logger = logging.getLogger("Symbols")
 
 
 class SymbolException(Exception):
@@ -26,6 +30,10 @@ class SymbolMetadata:
     size: int
     type: SymbolType
 
+    @override
+    def __repr__(self) -> str:
+        return f"{self.name} - addr: {self.addr}, size: {self.size}"
+
 
 class SymbolRegistry:
     """
@@ -37,7 +45,7 @@ class SymbolRegistry:
     def __init__(self):
         self.symbols: dict[str, SymbolMetadata] = {}
 
-    def register_symbol(self, name: str, addr: int, size: int):
+    def register_symbol(self, name: str, addr: int, size: int) -> None:
         """
         Register a new symbol.
 
@@ -64,3 +72,11 @@ class SymbolRegistry:
         Check if a symbol has been registered with the given name.
         """
         return name in self.symbols
+
+    def log_symbols(self) -> None:
+        """
+        Log all registered symbols.
+        """
+        symbol_logger.info("Registered symbols:")
+        for symbol in self.symbols:
+            symbol_logger.info(symbol)
