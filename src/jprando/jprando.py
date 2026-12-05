@@ -17,28 +17,10 @@ def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
     This is the top level function of the randomizer.
     """
     basepatch.apply_ap_base_patch(rom, b"", flags.eggs_required)
-    _apply_qol_patches(flags.qol_flags, rom)
+    qolpatches.apply_qol_patches(rom, flags.qol_flags)
 
     if flags.entrance_rando:
         _apply_entrance_rando(rom, rng)
-
-
-def _apply_qol_patches(qol_flags: options.QoLFlags, rom: jprom.JPRom):
-    """
-    Apply the requested quality of life patches.
-    """
-    if qol_flags.passive_health_regen:
-        qolpatches.patch_health_regen(rom)
-    if qol_flags.infinite_lives:
-        qolpatches.patch_infinite_lives(rom)
-    if qol_flags.infinite_cattle_prod:
-        qolpatches.patch_infinite_cattle_prod(rom)
-    if qol_flags.infinite_ammo:
-        qolpatches.patch_infinite_ammo(rom)
-    if qol_flags.linked_gates:
-        qolpatches.patch_gates_open_together(rom)
-    if qol_flags.warp_home:
-        qolpatches.patch_start_sel_warp(rom)
 
 
 def _apply_entrance_rando(rom: jprom.JPRom, rng: Random):
@@ -49,7 +31,7 @@ def _apply_entrance_rando(rom: jprom.JPRom, rng: Random):
     if not jpmap.shuffle_map(map_data, rng):
         # TODO: Additional diagnostic data
         #       This should be rare to the point of near impossibility
-        #       based on testing across hundreds of thousands of seeds
+        #       based on testing across hundreds of thousands of shuffle attempts
         raise JPRandoException("Map generation failed")
     entrancerando.apply_entrance_rando(rom, map_data)
 

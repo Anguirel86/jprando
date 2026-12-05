@@ -93,14 +93,31 @@ class JPRom:
         specifically, the upper half (0x8000-0xFFFF)
         Program memory is mapped starting at 0x80_0000
         """
+        if rom_addr < 0:
+            raise JPRomException(f"Invalid address: {rom_addr}")
+
         # Divide by 32k to get the bank offset
         bank = 0x80 + (rom_addr >> 15)
-
         # shift remaining addr into upper half of the bank
         addr = 0x8000 + (rom_addr & 0x7FFF)
 
         # Combine the bank and address
         return (bank << 16) | addr
+
+    @staticmethod
+    def from_cpu_addr(cpu_addr: int) -> int:
+        """
+        Convert a CPU address to a ROM address for patch writes.
+        """
+        if cpu_addr < 0:
+            raise JPRomException(f"Invalid address: {cpu_addr}")
+
+        # Isolate the bank offset
+        bank = (cpu_addr >> 16) - 0x80
+        # Shift the remaining address down from the upper half of the bank
+        addr = cpu_addr & 0x7FFF
+
+        return (bank * 0x8000) + addr
 
     def write(self, addr: int, data: bytes):
         """

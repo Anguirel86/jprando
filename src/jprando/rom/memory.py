@@ -22,6 +22,9 @@ CHECKED_NERVE_GAS_LOC: int = 0xFF00
 ITEM_RCV_ADDR: int = 0x7E0100
 ITEM_CNT_ADDR: int = 0x7E0101
 IN_GAME_BYTE: int = 0x7E0102
+CUSTOM_FLAGS_ADDR: int = 0x7E0103
+
+CUSTOM_FLAG_WARP_BIT: int = 0x0001
 
 # ROM locations for storing AP player validation data
 VALIDATION_ADDR = 0x20_0000

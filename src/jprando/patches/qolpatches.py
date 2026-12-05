@@ -1,5 +1,6 @@
 from jprando.asm import assemble
 from jprando.asm import instructions as inst
+from jprando.options.options import QoLFlags
 from jprando.patches import Routine
 from jprando.rom import memory as mem
 from jprando.rom.jprom import JPRom
@@ -7,7 +8,7 @@ from jprando.rom.jprom import JPRom
 am = inst.AddressingMode
 
 
-def patch_health_regen(rom: JPRom):
+def _patch_health_regen(rom: JPRom, qol_flags: QoLFlags) -> None:
     """
     Patch in automatic health regen over time.
 
@@ -17,6 +18,9 @@ def patch_health_regen(rom: JPRom):
     NOTE: Full charge in buildings is 0x20, but only 0x1F on the overworld.
           This applies the same patch for both, and caps charge at 0x1F
     """
+    if not qol_flags.passive_health_regen:
+        return
+
     health_regen_tick = 0x02
 
     jump_rom_addr_ow = 0x32D3
@@ -24,7 +28,6 @@ def patch_health_regen(rom: JPRom):
 
     routine: Routine = [
         inst.LDA(mem.DAMAGE_TAKEN_ADDR, am.LNG),
-        inst.CMP(0x0000, am.IMM16),
         inst.BEQ("health_regen_end"),  # Health is already full
         inst.CMP(health_regen_tick, am.IMM16),
         inst.BCC("top_off_health"),  # Health missing is less than a full tick
@@ -68,21 +71,22 @@ def patch_health_regen(rom: JPRom):
     rom.write_patch_with_padding(jump_rom_addr_inside, jump_rom_addr_inside + 23, jump_snippet.to_bytes())
 
 
-def patch_infinite_lives(rom: JPRom):
-    nop3 = bytes([0xEA] * 3)
-    rom.write(0x80CD, nop3)
+def _patch_infinite_cattle_prod(rom: JPRom, qol_flags: QoLFlags) -> None:
+    if not qol_flags.infinite_cattle_prod:
+        return
 
-
-def patch_infinite_cattle_prod(rom: JPRom):
     nop3 = bytes([0xEA] * 3)
     rom.write(0x327E, nop3)  # overworld
     rom.write(0x10BCD6, nop3)  # inside buildings
 
 
-def patch_infinite_ammo(rom: JPRom):
+def _patch_infinite_ammo(rom: JPRom, qol_flags: QoLFlags) -> None:
     """
     Patch to grant the player infinite ammo.
     """
+    if not qol_flags.infinite_ammo:
+        return
+
     nop3 = bytes([0xEA] * 3)
 
     # primary weapon
@@ -101,10 +105,13 @@ def patch_infinite_ammo(rom: JPRom):
     rom.write(0x10A85E, nop3)  # Gas canisters
 
 
-def patch_gates_open_together(rom: JPRom):
+def _patch_gates_open_together(rom: JPRom, qol_flags: QoLFlags) -> None:
     """
     When one gate is opened, all gates are opened
     """
+    if not qol_flags.linked_gates:
+        return
+
     nop3 = bytes([0xEA] * 3)
     # NOP the LDA #$0000 in each routine that closes the gate
     rom.write(0x132A80, nop3)  # Gate 1 routine
@@ -112,7 +119,60 @@ def patch_gates_open_together(rom: JPRom):
     rom.write(0x132AA6, nop3)  # Gate 3 routine
 
 
-def patch_start_sel_warp(rom: JPRom):
+def _patch_life_counter(rom: JPRom, qol_flags: QoLFlags) -> None:
+    """
+    Handle patching the code that decrements the counter of lives remaining.
+
+    Account for both the infinite lives patch as well as special handling for
+    the start + sel warp mechanics so they don't consume a life.
+
+    -- From the outdoor code that runs after the player dies and starts
+    -- back on the overworld map
+    -- Processor set to 16 bit mode
+    8180C1  A9 1F 00       LDA #$001F
+    8180C4  8D 9F 02       STA $029F
+    8180C7  8D 93 03       STA $0393
+    8180CA  9C EB 02       STZ $02EB
+    8180CD  CE A3 02       DEC $02A3   -- Decrement lives remaining
+    8180D0  10 1D          BPL $8180EF
+    """
+    if qol_flags.infinite_lives:
+        # Infinite lives is the simple case.
+        # We can just NOP out the DEC at 0x8180CD
+        nop3 = bytes([0xEA] * 3)
+        rom.write(rom.from_cpu_addr(0x8180CD), nop3)
+    elif qol_flags.warp_home:
+        # Warp home means we need a new subroutine to skip the death on a warp.
+        routine: Routine = [
+            # Put back the stuff we replaced to make room for the routine
+            inst.LDA(0x0000, am.IMM16),
+            inst.STA(mem.DAMAGE_TAKEN_ADDR, am.LNG),
+            # If the warp flag is set high, skip
+            inst.LDA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
+            inst.BIT(mem.CUSTOM_FLAG_WARP_BIT, am.IMM16),
+            inst.BEQ("done"),  # Flag not set, decrement a life
+            inst.DEC(0x7E02A3, am.LNG),
+            "done",
+            # Unset the warp bit
+            inst.LDA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
+            inst.ORA((~mem.CUSTOM_FLAG_WARP_BIT) & 0xFFFF, am.IMM16),
+            inst.STA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
+            inst.RTL(),
+        ]
+
+        # Install the patch
+        assembled = assemble.assemble(routine)
+        addr = rom.reserve(len(assembled), name="Patch: Handle Warp Loading")
+        rom.write(addr, assembled)
+
+        # Overwrite the STZ and DEC (6 bytes) for our 4 byte JSL.
+        # Padd the extra 2 bytes with NOPs.
+        hook_addr = rom.from_cpu_addr(0x8180CA)
+        hook: Routine = [inst.JSL(rom.to_cpu_addr(addr), am.LNG)]
+        rom.write_patch_with_padding(hook_addr, hook_addr + 6, assemble.assemble(hook))
+
+
+def _patch_start_sel_warp(rom: JPRom, qol_flags: QoLFlags) -> None:
     """
     Patch in a controller handling routine to let the player warp
     back to the park gates or outside of a building when holding start
@@ -120,7 +180,7 @@ def patch_start_sel_warp(rom: JPRom):
 
     When on the overworld map this will warp the player back to the
     starting position at the park gates.  When used in a building,
-    this will warp the player outside to the building entrance.\
+    this will warp the player outside to the building entrance.
 
     -- From the game's outdoor main loop
     8183B3  A9 02          LDA #$02
@@ -133,6 +193,9 @@ def patch_start_sel_warp(rom: JPRom):
     8183C7  22 BB A1 83    JSL $83A1BB
     8183CB  22 E8 F7 80    JSL $80F7E8
     """
+    if not qol_flags.warp_home:
+        return
+
     # Check the current raw state of the controller to see if start is pressed
     # then check the new button mask to see if select is pressed
     routine: Routine = [
@@ -157,18 +220,33 @@ def patch_start_sel_warp(rom: JPRom):
         # before warping back to the park gates.
         inst.LDA(0x0286, am.IMM16),
         inst.STA(0x7E4B9A, am.LNG),
-        # TODO: This will cause a player to lose a life
-        # Need to modify that code so it dosn't consume a life to warp.
+        # Set our cursom warp flag so the player doesn't lose a life on map reload
+        inst.LDA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
+        inst.ORA(mem.CUSTOM_FLAG_WARP_BIT, am.IMM16),
+        inst.STA(mem.CUSTOM_FLAGS_ADDR, am.LNG),
         "done",
         inst.RTL(),
     ]
 
+    # NOTE: Pause is eating our input, so the player has to pause the game first to
+    #       execute the warp feature.  Re-evaluate the hook placement.
     assembled = assemble.assemble(routine)
-    addr = rom.reserve(len(assembled))
+    addr = rom.reserve(len(assembled), name="Patch: Start-Sel Warp - Overworld")
     rom.write(addr, assembled)
 
-    hook_addr: int = 0x83BF
     hook: Routine = [
         inst.JSL(rom.to_cpu_addr(addr), am.LNG),
     ]
-    rom.write(hook_addr, assemble.assemble(hook))
+    rom.write(rom.from_cpu_addr(0x8183BF), assemble.assemble(hook))
+
+
+def apply_qol_patches(rom: JPRom, qol_flags: QoLFlags) -> None:
+    """
+    Top level function to apply quality of life patches based on chosen settings.
+    """
+    _patch_health_regen(rom, qol_flags)
+    _patch_life_counter(rom, qol_flags)
+    _patch_infinite_cattle_prod(rom, qol_flags)
+    _patch_infinite_ammo(rom, qol_flags)
+    _patch_gates_open_together(rom, qol_flags)
+    _patch_start_sel_warp(rom, qol_flags)
