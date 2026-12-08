@@ -155,7 +155,7 @@ class JPRegion(StrEnum):
     # - Raptor Pen
     RAPTOR_PEN_ENTRY = "Raptor Pen Entry Level"  # Actually F3
     RAPTOR_PEN_F2 = "Raptor Pen Floor 2"
-    RAPTOR_PEN_F2_DARK_ROOM = "Raptor Pen Floor 2"
+    RAPTOR_PEN_F2_DARK_ROOM = "Raptor Pen Floor 2 Dark Room"
     RAPTOR_PEN_F1 = "Raptor Pen Ground Floor"
 
     # Floor 1 has a few gated areas

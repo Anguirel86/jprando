@@ -9,7 +9,24 @@ am = inst.AddressingMode
 
 def _patch_ap_item_handling(rom: JPRom):
     """
-    Patch in a routine to handle delivering AP items to the player
+    Patch in a routine to handle delivering AP items to the player.
+
+    Each separate item category will be handled by its own subroutine, and a
+    top level routine will dispatch to them based on the item ID.
+
+    -- From the outdoor main loop
+    818346  22 A2 88 81    JSL $8188A2
+    81834A  22 97 D3 83    JSL $83D397
+    81834E  22 3A C6 81    JSL $81C63A -- Hook here
+    818352  E2 20          SEP #$20
+    818354  AD 9D 04       LDA $049D
+
+    -- From the indoor main loop
+    A48549  22 7F B9 A4    JSL $A4B97F
+    A4854D  22 C2 8C A4    JSL $A48CC2
+    A48551  22 68 8E A4    JSL $A48E68 -- Hook here
+    A48555  C2 30          REP #$30
+    A48557  AD BB 16       LDA $16BB
     """
     spit_trap_duration = 0x60
     spit_trap_id = 0x40
@@ -494,8 +511,29 @@ def _patch_egg_pickup(rom: JPRom, eggs_required: int):
     Modify the egg pickup routine so that it does not decrement the
     remaining egg counter.  This will be handled when eggs are
     delivered in the AP item patch.
+
+                         --------sub start--------
+    80CE41  BB             TYX
+    80CE42  20 16 EF       JSR $EF16
+    80CE45  90 29          BCC $80CE70
+    80CE47  AD 2D 0E       LDA $0E2D
+    80CE4A  C9 EC FF       CMP #$FFEC
+    80CE4D  D0 21          BNE $80CE70
+    80CE4F  9C 2D 0E       STZ $0E2D
+    80CE52  CE 0F 0E       DEC $0E0F    -- Decrements the eggs remaining counter
+    80CE55  D0 06          BNE $80CE5D
+    80CE57  A9 FF FF       LDA #$FFFF
+    80CE5A  8D 89 02       STA $0289    -- Set the all eggs collected flag if applicable
+    80CE5D  A9 FF FF       LDA #$FFFF
+    80CE60  8D 11 0E       STA $0E11    -- Triggers the eggs remaining textbox
+    80CE63  9E 38 30       STZ $3038,X  -- Removes the egg from the map entities table
+    80CE66  A9 8F 00       LDA #$008F
+    80CE69  22 71 9B 83    JSL $839B71
+    80CE6D  4C D6 D5       JMP $D5D6
+    80CE70  60             RTS
+                         ----------------
     """
-    # We can't just NOP the DEC call here since the next instruction relies
+    # We can't just NOP the DEC instruction  since the next instruction relies
     # on the Z flag.  Loading a non-zero value to A here will always trigger
     # the branch, skipping the "All eggs collected" flag code.  We'll set this
     # flag in the AP Item handling code, so this should be ok.
@@ -503,8 +541,11 @@ def _patch_egg_pickup(rom: JPRom, eggs_required: int):
 
     # TODO: Maybe hijack the text box here for an AP item related message
     #       instead of the default egg counter?
+    #       For now, just disable the text box.
     routine: Routine = [inst.LDA(0x0001, am.IMM16)]
     rom.write(0x004E52, assemble.assemble(routine))
+    nop3 = bytes([0xEA] * 3)
+    rom.write(rom.from_cpu_addr(0x80CE60), nop3)
 
     # Set the user configured number of eggs required to complete the game
     # Overwrite the instruction that sets this initial value on new game.

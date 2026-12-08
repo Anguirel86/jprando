@@ -119,6 +119,20 @@ class JPRom:
 
         return (bank * 0x8000) + addr
 
+    def read(self, addr: int, size: int) -> bytes:
+        """
+        Read the requested number of bytes from the given address.
+        """
+        if addr < 0:
+            raise JPRomException(f"Invalid start address. Cannot be less than zero: {addr}")
+
+        end = addr + size - 1
+        if end >= self._ROM_SIZE:
+            raise JPRomException(f"Attempt to read beyond the ROM bounds: {end}")
+
+        _ = self._rom_buf.seek(addr)
+        return self._rom_buf.read(size)
+
     def write(self, addr: int, data: bytes):
         """
         Write the given data starting at the given address.
@@ -170,9 +184,9 @@ class JPRom:
 
     def get_buffer(self) -> memoryview:
         """
-        Return the raw bytes buffer of this ROM.
+        Return a read-only copy of the underlying memoryview of this ROM.
         """
-        return self._rom_buf.getbuffer()
+        return self._rom_buf.getbuffer().toreadonly()
 
     def write_to_file(self, file_name: str):
         """
