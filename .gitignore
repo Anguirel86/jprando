@@ -1,2 +1,4 @@
 __pycache__
 *.sfc
+tools/*.csv
+tools/*.png

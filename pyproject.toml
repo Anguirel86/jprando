@@ -25,6 +25,7 @@ Issues = "https://github.com/anguirel86/jprando/issues"
 [project.optional-dependencies]
 dev = [
     "basedpyright",
+    "pillow",
     "pytest",
     "ruff",
 ]
