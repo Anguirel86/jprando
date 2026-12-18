@@ -22,6 +22,57 @@ class CSVWriter(Protocol):
 #
 
 
+def _dump_template_table(rom: JPRom):
+    """
+    Dump out all of the entries in the template table to their own CSV file.
+    """
+    item_table_start = 0xBA6F
+    template_table_start = rom.from_cpu_addr(0x81B5B3)
+    with open("template_table.csv", mode="w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        # Header row
+        writer.writerow(
+            [
+                "Idx",
+                "Address",
+                "template offset",
+                "subfield1",
+                "Count",
+                "subfield3 (index?)",
+                "subfield4",
+                "Entity Type",
+                "subfield6",
+            ]
+        )
+
+        # Read the template table until we reach the start of the item table
+        addr = template_table_start
+        idx = 0
+        while addr < item_table_start:
+            property1 = f"0x{int.from_bytes(rom.read(addr, 2), byteorder='little'):04x}"
+            count = f"0x{int.from_bytes(rom.read(addr + 2, 2), byteorder='little'):04x}"
+            index = f"0x{int.from_bytes(rom.read(addr + 4, 2), byteorder='little'):04x}"
+            property4 = f"0x{int.from_bytes(rom.read(addr + 6, 2), byteorder='little'):04x}"
+            entity_type = f"0x{int.from_bytes(rom.read(addr + 8, 2), byteorder='little'):04x}"
+            property6 = f"0x{int.from_bytes(rom.read(addr + 10, 2), byteorder='little'):04x}"
+
+            writer.writerow(
+                [
+                    idx,
+                    f"0x{addr:06x}",
+                    f"0x{(addr - template_table_start):04x}",
+                    property1,
+                    count,
+                    index,
+                    property4,
+                    entity_type,
+                    property6,
+                ]
+            )
+            addr += 12
+            idx += 1
+
+
 def _write_entity(
     idx: int,
     rom: JPRom,
@@ -77,7 +128,8 @@ def _write_entity(
     _ = writer.writerow(
         [
             idx,
-            property_table_idx,
+            f"0x{property_table_idx:04x}",
+            hex(word1),
             entity_type,
             count,
             main_word_3,
@@ -134,6 +186,7 @@ def main():
             [
                 "Idx",
                 "subtable idx",
+                "Raw Word1",
                 "Entity Type",
                 "Count",
                 "main3",
@@ -155,6 +208,8 @@ def main():
             idx += 1
 
         img.save("annotated_map.png")
+
+    _dump_template_table(rom)
 
 
 if __name__ == "__main__":

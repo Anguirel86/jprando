@@ -1,8 +1,9 @@
 import unittest
 from collections import Counter
 
+from jprando.items.itemtypes import Battery, IDCard
 from jprando.jpmap import jpmap
-from jprando.jpmap.entrancetypes import Battery, Event, IDCard
+from jprando.jpmap.entrancetypes import Event
 
 
 class AccessRuleTests(unittest.TestCase):
@@ -29,4 +30,4 @@ class AccessRuleTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

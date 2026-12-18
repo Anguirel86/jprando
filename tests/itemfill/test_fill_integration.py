@@ -1,8 +1,8 @@
 import random
 import unittest
 
+from jprando.items.itemfill import AssumedItemFill
 from jprando.jpmap import jpmap
-from jprando.jpmap.itemfill import AssumedItemFill
 
 
 class ItemFillIntegrationTests(unittest.TestCase):
@@ -13,7 +13,8 @@ class ItemFillIntegrationTests(unittest.TestCase):
 
                 map_data = jpmap.get_default_map()
 
-                jpmap.shuffle_map(map_data, rng)
+                map_shuffle_success = jpmap.shuffle_map(map_data, rng)
+                self.assertTrue(map_shuffle_success)
 
                 fill = AssumedItemFill()
 
@@ -30,4 +31,4 @@ class ItemFillIntegrationTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

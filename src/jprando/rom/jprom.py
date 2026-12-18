@@ -27,7 +27,7 @@ class JPRom:
     address conversion.
     """
 
-    JPUSA_MD5_HASH: str = "bb9c2f667ced16a2e605b385c041c744"
+    JPUSA_MD5_HASH: typing.Final[str] = "bb9c2f667ced16a2e605b385c041c744"
 
     # Expanded ROM size (3MB)
     _ROM_SIZE: int = 0x30_0000
@@ -51,7 +51,7 @@ class JPRom:
         self.symbols = SymbolRegistry()
         self._expand_rom()
 
-    def _expand_rom(self):
+    def _expand_rom(self) -> None:
         """
         Expand the Jurassic Park ROM data to 3MB
         and update the SNES headers appropriately.
@@ -68,12 +68,12 @@ class JPRom:
         # Expand the ROM to 3MB
         # Could go to 4MB, but 1MB should be more than enough space
         _ = self._rom_buf.seek(0, io.SEEK_END)
-        _ = self._rom_buf.write(bytes([0] * 0x10_0000))
+        _ = self._rom_buf.write(b"\x00" * 0x10_0000)
 
         # Mark the newly created space as free space
         self._init_free_space()
 
-    def _init_free_space(self):
+    def _init_free_space(self) -> None:
         """
         Set the initial free space for the expanded ROM.
         """
@@ -109,7 +109,9 @@ class JPRom:
         """
         Convert a CPU address to a ROM address for patch writes.
         """
-        if cpu_addr < 0:
+        # Catch invalid addresses, before the first bank, or in the first half
+        # of the bank (mapped to loRAM and IO registers in the SNES).
+        if (cpu_addr) < 0x80_0000 or (cpu_addr & 0x8000) == 0:
             raise JPRomException(f"Invalid address: {cpu_addr}")
 
         # Isolate the bank offset
@@ -133,7 +135,7 @@ class JPRom:
         _ = self._rom_buf.seek(addr)
         return self._rom_buf.read(size)
 
-    def write(self, addr: int, data: bytes):
+    def write(self, addr: int, data: bytes) -> None:
         """
         Write the given data starting at the given address.
         """
@@ -147,7 +149,7 @@ class JPRom:
         _ = self._rom_buf.seek(addr)
         _ = self._rom_buf.write(data)
 
-    def write_patch_with_padding(self, addr: int, end_addr: int, data: bytes):
+    def write_patch_with_padding(self, addr: int, end_addr: int, data: bytes) -> None:
         """
         Write to the ROM and pad out any extra bytes with NOP instructions.
         """
@@ -159,7 +161,7 @@ class JPRom:
         pad_bytes = total_bytes - len(data)
         # TODO: This could be smarter for big gaps with a jump or branch
         #       instead of a long string of NOPs.
-        nops = bytes([0xEA] * pad_bytes)
+        nops = bytes(b"\xea" * pad_bytes)
         _ = self._rom_buf.seek(addr + len(data))
         _ = self._rom_buf.write(nops)
 
@@ -182,31 +184,42 @@ class JPRom:
 
         return reserved_addr
 
-    def get_buffer(self) -> memoryview:
+    def get_buffer(self) -> memoryview[int]:
         """
         Return a read-only copy of the underlying memoryview of this ROM.
         """
         return self._rom_buf.getbuffer().toreadonly()
 
-    def write_to_file(self, file_name: str):
+    def finalize(self) -> None:
         """
-        Update the SNES header checksum and write the ROM to file
+        Recalculate and write the ROM checksum to finalize this ROM.
         """
-        # Calculate the ROM checksum and complement and write them
-        # to the SNES header.
-        #
+        # Reset the checksum to a known neutral value before calculating.
+        # This was already done in the constructor, but do it again just incase
+        # the user changed the checksum at some point.
+        _ = self._rom_buf.seek(0x7FDC)
+        _ = self._rom_buf.write(bytes([0x00, 0x00, 0xFF, 0xFF]))
+
         # NOTE: Count the new banks twice.
         #       Because the ROM was only expanded to 3MB instead of the full 4, the
         #       data in banks C0-DF get mirrored into E0-FF on real hardware. We don't
         #       need to actually mirror the data in the file, but the checksum does need
         #       to account for the mirroring.
-        sum_first_2mb = sum(self._rom_buf.getbuffer()[0:0x200000])
-        sum_mirror_new_banks = 2 * sum(self._rom_buf.getbuffer()[0x200000:])
-        checksum = (sum_first_2mb + sum_mirror_new_banks) & 0xFFFF
-        complement = checksum ^ 0xFFFF
+        with self._rom_buf.getbuffer() as buffer:
+            sum_first_2mb = sum(buffer[0:0x200000])
+            sum_mirror_new_banks = 2 * sum(buffer[0x200000:])
+            checksum = (sum_first_2mb + sum_mirror_new_banks) & 0xFFFF
+            complement = checksum ^ 0xFFFF
 
         self.write(0x7FDE, checksum.to_bytes(2, byteorder="little", signed=False))
         self.write(0x7FDC, complement.to_bytes(2, byteorder="little", signed=False))
+
+    def write_to_file(self, file_name: str) -> None:
+        """
+        Update the SNES header checksum and write the ROM to file
+        """
+        # Perform ROM finalization before writing the file.
+        self.finalize()
 
         # Write file
         with open(file_name, "wb") as f:

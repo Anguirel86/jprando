@@ -2,13 +2,13 @@ import random
 import unittest
 from collections import Counter
 
-from jprando.jpmap import jpmap
-from jprando.jpmap.entrancetypes import (
+from jprando.items.itemfill import AssumedItemFill
+from jprando.items.itemtypes import (
     Battery,
     IDCard,
     Item,
 )
-from jprando.jpmap.itemfill import AssumedItemFill
+from jprando.jpmap import jpmap
 
 
 class AssumedItemFillTests(unittest.TestCase):
@@ -25,17 +25,18 @@ class AssumedItemFillTests(unittest.TestCase):
         self.assertTrue(all(reward is not None for reward in self.map_data.treasure_map.values()))
 
     def test_all_progression_items_are_preserved(self):
-        expected = Counter()
+        expected: Counter[Battery | IDCard | Item] = Counter()
         expected.update(Battery)
         expected.update(IDCard)
         expected.update([Item.EGG] * 18)
 
-        self.fill.place_items(self.rng, self.map_data)
+        success = self.fill.place_items(self.rng, self.map_data)
 
         actual = Counter(self.map_data.treasure_map.values())
 
+        self.assertTrue(success)
         self.assertEqual(actual, expected)
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

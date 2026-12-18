@@ -1,8 +1,8 @@
 from random import Random
 from typing import Protocol
 
+from jprando.items.itemtypes import Battery, IDCard, Item, Treasure
 from jprando.jpmap import jpmap
-from jprando.jpmap.entrancetypes import Battery, IDCard, Item
 
 
 class ItemFillException(Exception):
@@ -15,21 +15,21 @@ class ItemFill(Protocol):
     def place_items(self, rng: Random, map_data: jpmap.MapData) -> bool: ...
 
 
-def _get_key_item_list() -> jpmap.Rewards:
+def _get_key_item_list() -> list[Treasure]:
     """
     Helper function to get the list of key items that can block other locations.
     """
-    kis: jpmap.Rewards = list(Battery)
+    kis: list[Treasure] = list(Battery)
     kis.extend(list(IDCard))
     return kis
 
 
-def _get_filler_item_list() -> list[jpmap.Reward]:
+def _get_filler_item_list() -> list[Treasure]:
     """
     Get a list of filler items to complete the treasure map.
     """
     # Currently the only filler item is eggs
-    filler: jpmap.Rewards = []
+    filler: list[Treasure] = []
     filler.extend([Item.EGG] * 18)
     return filler
 
@@ -55,7 +55,7 @@ class AssumedItemFill:
         """
         counter: int = 0
         fill_success: bool = False
-        key_item_list: jpmap.Rewards = _get_key_item_list()
+        key_item_list: list[Treasure] = _get_key_item_list()
         while not fill_success and (counter < self._num_attempts):
             # Clear out the existing treasure map
             for loc in map_data.treasure_map:
@@ -80,14 +80,11 @@ class AssumedItemFill:
 
         return fill_success
 
-    def _place_items(self, rng: Random, map_data: jpmap.MapData, key_item_list: jpmap.Rewards) -> bool:
+    def _place_items(self, rng: Random, map_data: jpmap.MapData, key_item_list: list[Treasure]) -> bool:
         """
         Internal fill implementation.  Runs a single round of Assumed Fill.
         """
         # Create a copy of the key item list and shuffle it
-        if key_item_list is None:
-            raise ItemFillException("No key item list provided")
-
         local_ki_list = [x for x in key_item_list]
         rng.shuffle(local_ki_list)
 

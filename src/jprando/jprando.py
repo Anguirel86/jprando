@@ -1,5 +1,6 @@
 from random import Random
 
+from jprando.items import itemwriter
 from jprando.jpmap import entrancerando, jpmap
 from jprando.options import options
 from jprando.patches import basepatch, qolpatches
@@ -18,6 +19,8 @@ def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
     """
     basepatch.apply_ap_base_patch(rom, b"", flags.eggs_required)
     qolpatches.apply_qol_patches(rom, flags.qol_flags)
+    # TODO: Under test - May eventually move to base patch?
+    itemwriter.apply_item_table_patch(rom)
 
     if flags.entrance_rando:
         _apply_entrance_rando(rom, rng)

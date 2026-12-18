@@ -3,31 +3,6 @@ from enum import IntEnum, StrEnum, auto
 from typing import override
 
 
-class IDCard(StrEnum):
-    JOHN_HAMMOND = auto()
-    ELLIE_SATTLER = auto()
-    ROBERT_MULDOON = auto()
-    ALAN_GRANT = auto()
-    DONALD_GENNARO = auto()
-    RAY_ARNOLD = auto()
-    DENNIS_NEDRY = auto()
-    HENRY_WU = auto()
-    IAN_MALCOLM = auto()
-
-
-class Battery(StrEnum):
-    NORTH_UTILITY_SHED = auto()
-    RAPTOR_PEN = auto()
-    VISITOR_CENTER = auto()
-    BEACH_UTILITY_SHED = auto()
-    NUBLAR_UTILITY_SHED = auto()
-    SHIP = auto()
-
-
-class Item(StrEnum):
-    EGG = auto()
-
-
 class Event(StrEnum):
     """
     Enum type to track in-game story events.
@@ -52,7 +27,7 @@ class Location(StrEnum):
     """
 
     # OW South region (Starting region, behind gate 3)
-    SOUTH_NUBLAR_MOUNTAIN_EGG = auto()
+    MOUNT_NUBLAR_EGG = auto()
     SOUTH_NUBLAR_EGG = auto()
     HELIPAD_EGG = auto()
 
@@ -71,7 +46,7 @@ class Location(StrEnum):
     # OW Central region
     # All remaining overworld locations, not behind gates
     NORTHWEST_TRICERATOPS_EGG = auto()
-    NORTH_MOUNTAIN_EGG = auto()
+    MOUNT_HAMMOND_EGG = auto()
     JUNGLE_TRICERATOPS_EGG = auto()
     JUNGLE_TRAPS_EGG = auto()
     JUNGLE_DEAD_END_EGG = auto()
