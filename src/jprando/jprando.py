@@ -2,7 +2,7 @@ from random import Random
 
 from jprando.items import itemwriter
 from jprando.items.itemfill import AssumedItemFill
-from jprando.jpmap import entrancerando, jpmap
+from jprando.jpmap import entrancewriter, jpmap
 from jprando.options import options
 from jprando.patches import basepatch, qolpatches
 from jprando.rom import jprom
@@ -30,7 +30,7 @@ def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
             #       This should be rare to the point of near impossibility
             #       based on testing across hundreds of thousands of shuffle attempts
             raise JPRandoException("Map generation failed")
-        entrancerando.apply_entrance_rando(rom, map_data)
+        entrancewriter.apply_entrance_rando(rom, map_data)
 
     # Shuffle items and handle placement
     fill = AssumedItemFill()
@@ -44,30 +44,25 @@ def main():
     Randomizer main function
     """
     # Parse user args
-    parser = options.get_arg_parser()
-    args = parser.parse_args()
-
-    # Convert user args to internal flag types
-    flags: options.JPFlags = options.JPFlags()
-    options.to_flag_data(args, flags)
+    cli_args, flags = options.parse_cli_args()
 
     # Validate input/output files
-    if args.input_file is None:  # pyright: ignore[reportAny]
+    if cli_args.input_file is None:
         raise options.OptionsException("You must supply an input ROM file via --input-file <path>")
-    if args.output_file is None:  # pyright: ignore[reportAny]
+    if cli_args.output_file is None:
         raise options.OptionsException("You must supply an output file via --output-file <path>")
 
     # Create seeded RNG
-    if args.seed is not None:  # pyright: ignore[reportAny]
-        rng = Random(args.seed)  # pyright: ignore[reportAny]
+    if cli_args.seed is not None:
+        rng = Random(cli_args.seed)
     else:
         rng = Random()
 
     print("Generating game...")
-    rom = jprom.JPRom(args.input_file)  # pyright: ignore[reportAny]
+    rom = jprom.JPRom(cli_args.input_file)
     patch_rom(flags, rom, rng)
-    print(f"Writing output ROM to {args.output_file}...")  # pyright: ignore[reportAny]
-    rom.write_to_file(args.output_file)  # pyright: ignore[reportAny]
+    print(f"Writing output ROM to {cli_args.output_file}...")
+    rom.write_to_file(cli_args.output_file)
     print("Done. Welcome to Jurassic Park!")
 
 
