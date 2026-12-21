@@ -6,6 +6,7 @@ from jprando.asm import assemble
 from jprando.asm import instructions as inst
 from jprando.items.itemtypes import Battery, IDCard, Item, Treasure
 from jprando.jpmap.entrancetypes import Location
+from jprando.jpmap.jpmap import TreasureMap
 from jprando.patches import Routine
 from jprando.rom.jprom import JPRom
 
@@ -54,18 +55,36 @@ _ID_CARD_INDEXES: Final[dict[IDCard, int]] = {
     IDCard.IAN_MALCOLM: 0x0263,
 }
 
+# Map batteries to their memory indexes
+# Batteries are stored as 8 bit flags, rather than the 16 bit flags
+# used by ID cards.
+# TODO: Figure out the 8 vs 16 bit flag issue
+_BATTERY_INDEXES: Final[dict[Battery, int]] = {
+    Battery.NORTH_UTILITY_SHED: 0x1DE4,
+    Battery.RAPTOR_PEN: 0x1DE5,
+    Battery.VISITOR_CENTER: 0x1DE6,
+    Battery.BEACH_UTILITY_SHED: 0x1DE7,
+    Battery.NUBLAR_UTILITY_SHED: 0x1DE8,
+    Battery.SHIP: 0x1DE9,
+}
+
 # Map a progression item to its template index
 _ITEM_TEMPLATE_INDEXES: Final[dict[Treasure, int]] = {
     IDCard.JOHN_HAMMOND: 8,
     IDCard.ELLIE_SATTLER: 101,
-    IDCard.ELLIE_SATTLER: 102,
-    IDCard.ROBERT_MULDOON: 103,
-    IDCard.ALAN_GRANT: 104,
-    IDCard.DONALD_GENNARO: 105,
-    IDCard.RAY_ARNOLD: 106,
-    IDCard.DENNIS_NEDRY: 107,
-    IDCard.HENRY_WU: 108,
-    IDCard.IAN_MALCOLM: 109,
+    IDCard.ROBERT_MULDOON: 102,
+    IDCard.ALAN_GRANT: 103,
+    IDCard.DONALD_GENNARO: 104,
+    IDCard.RAY_ARNOLD: 105,
+    IDCard.DENNIS_NEDRY: 106,
+    IDCard.HENRY_WU: 107,
+    IDCard.IAN_MALCOLM: 108,
+    Battery.NORTH_UTILITY_SHED: 109,
+    Battery.RAPTOR_PEN: 110,
+    Battery.VISITOR_CENTER: 111,
+    Battery.BEACH_UTILITY_SHED: 112,
+    Battery.NUBLAR_UTILITY_SHED: 113,
+    Battery.SHIP: 114,
 }
 
 # Template table rows are 12 bytes each
@@ -116,9 +135,10 @@ class OutdoorTreasureWriter:
         raise TreasureWriterException(f"Unsupported treasure type: {_treasure}")
 
     @_write_treasure_entry.register
-    def _write_battery(self, _treasure: Battery, _index: int, _rom: JPRom) -> None:
+    def _write_battery(self, treasure: Battery, index: int, rom: JPRom) -> None:
         """Write battery type treasure"""
-        raise NotImplementedError("Batteries not yet implemented")
+        card_template_idx = _ITEM_TEMPLATE_INDEXES[treasure] * _template_row_size
+        self._set_treasure_type(rom, index, card_template_idx, 0x082D)
 
     @_write_treasure_entry.register
     def _write_idcard(self, treasure: IDCard, index: int, rom: JPRom) -> None:
@@ -134,20 +154,27 @@ class OutdoorTreasureWriter:
         egg_property_idx: int = 0x3C
         self._set_treasure_type(rom, index, egg_property_idx, 0x0000)
 
-    def _set_treasure_type(self, rom: JPRom, index: int, property_idx: int, field3: int) -> None:
+    def _set_treasure_type(self, rom: JPRom, index: int, property_idx: int, subtype: int) -> None:
         """
         Update the outdoor entity table at the given index with the new type.
-
-        TODO: Still need to work out what table field 3 is for.  It is different between
-              eggs and Hammond's ID card.
-              It might be initial animation/facing data
         """
         if index < 0 or index > self._entity_table_max_idx:
             raise TreasureWriterException(f"Invalid table index: {index}")
 
         addr = self._entity_table_start_addr + (index * self._entity_table_entry_size)
         rom.write(addr, property_idx.to_bytes(2, byteorder="little"))
-        rom.write(addr + 4, field3.to_bytes(2, byteorder="little"))
+        rom.write(addr + 4, subtype.to_bytes(2, byteorder="little"))
+
+
+def write_treasures(rom: JPRom, treasure_map: TreasureMap):
+    """
+    Write treasures back to the ROM.
+    """
+    outdoor_writer = OutdoorTreasureWriter()
+    for loc, treasure in treasure_map.items():
+        if loc in _OUTDOOR_LOCATION_INDEXES:
+            outdoor_writer.place_treasure(rom, treasure, loc)
+            print(f"Placing {treasure} in {loc}")
 
 
 def _add_new_item_templates(rom: JPRom) -> None:
@@ -164,8 +191,6 @@ def _add_new_item_templates(rom: JPRom) -> None:
     # Add the ID cards - Copy Hammond's ID card data as a base
     # Hammonds card data is at index 8 in the table
     card_template_data = bytearray(rom.read(table_symbol.addr + (8 * _template_row_size), _template_row_size))
-
-    # Write all of the card entries
     for card, idx in _ID_CARD_INDEXES.items():
         if card == IDCard.JOHN_HAMMOND:
             continue
@@ -174,6 +199,16 @@ def _add_new_item_templates(rom: JPRom) -> None:
         template_idx = _ITEM_TEMPLATE_INDEXES[card]
         addr = table_symbol.addr + (template_idx * _template_row_size)
         rom.write(addr, bytes(card_template_data))
+
+    # Add battery entries
+    # NOTE: Batteries do not have an existing sprite
+    #       Use the extra life for now until I get tiles made
+    batt_template_data = bytearray(rom.read(table_symbol.addr + (6 * _template_row_size), _template_row_size))
+    for battery, idx in _BATTERY_INDEXES.items():
+        batt_template_data[4:6] = idx.to_bytes(2, byteorder="little")
+        template_idx = _ITEM_TEMPLATE_INDEXES[battery]
+        addr = table_symbol.addr + (template_idx * _template_row_size)
+        rom.write(addr, bytes(batt_template_data))
 
 
 def _relocate_item_template_table(rom: JPRom) -> None:
@@ -201,9 +236,9 @@ def _relocate_item_template_table(rom: JPRom) -> None:
     """
     # Read the existing table
     template_table_start = rom.from_cpu_addr(0x81B5B3)
-    read_size = 101 * 12  # num entries * size (bytes) per entry
+    read_size = 101 * _template_row_size  # num entries * size (bytes) per entry
     table_data = bytearray(rom.read(template_table_start, read_size))
-    table_data.extend(bytes(16 * 12))
+    table_data.extend(bytes(16 * _template_row_size))
 
     # Allocate free space for the new table plus some new entry space
     new_table_addr = rom.reserve(len(table_data), name="Item Template Table")

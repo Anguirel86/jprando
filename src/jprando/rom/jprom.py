@@ -184,7 +184,7 @@ class JPRom:
 
         return reserved_addr
 
-    def get_buffer(self) -> memoryview[int]:
+    def get_buffer(self) -> memoryview:
         """
         Return a read-only copy of the underlying memoryview of this ROM.
         """

@@ -1,6 +1,7 @@
 from random import Random
 
 from jprando.items import itemwriter
+from jprando.items.itemfill import AssumedItemFill
 from jprando.jpmap import entrancerando, jpmap
 from jprando.options import options
 from jprando.patches import basepatch, qolpatches
@@ -22,21 +23,20 @@ def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
     # TODO: Under test - May eventually move to base patch?
     itemwriter.apply_item_table_patch(rom)
 
-    if flags.entrance_rando:
-        _apply_entrance_rando(rom, rng)
-
-
-def _apply_entrance_rando(rom: jprom.JPRom, rng: Random):
-    """
-    Randomize the map and apply entrance rando to the ROM.
-    """
     map_data: jpmap.MapData = jpmap.get_default_map()
-    if not jpmap.shuffle_map(map_data, rng):
-        # TODO: Additional diagnostic data
-        #       This should be rare to the point of near impossibility
-        #       based on testing across hundreds of thousands of shuffle attempts
-        raise JPRandoException("Map generation failed")
-    entrancerando.apply_entrance_rando(rom, map_data)
+    if flags.entrance_rando:
+        if not jpmap.shuffle_map(map_data, rng):
+            # TODO: Additional diagnostic data
+            #       This should be rare to the point of near impossibility
+            #       based on testing across hundreds of thousands of shuffle attempts
+            raise JPRandoException("Map generation failed")
+        entrancerando.apply_entrance_rando(rom, map_data)
+
+    # Shuffle items and handle placement
+    fill = AssumedItemFill()
+    if not fill.place_items(rng, map_data):
+        raise JPRandoException("Item placement failed")
+    itemwriter.write_treasures(rom, map_data.treasure_map)
 
 
 def main():
