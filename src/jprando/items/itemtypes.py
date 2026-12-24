@@ -1,5 +1,5 @@
 from enum import StrEnum, auto
-from typing import TypeAlias
+from typing import Final, TypeAlias
 
 
 class IDCard(StrEnum):
@@ -23,8 +23,60 @@ class Battery(StrEnum):
     SHIP = auto()
 
 
+# TODO: Add nerve gas and APItem when needed
 class Item(StrEnum):
     EGG = auto()
 
 
-Treasure: TypeAlias = IDCard | Battery | Item | None  # noqa: UP040
+class Filler(StrEnum):
+    FIRST_AID_KIT = auto()
+    PRIMARY_AMMO = auto()
+    SECONDARY_AMMO = auto()
+
+
+class Trap(StrEnum):
+    DILOPHOSAUR_SPIT_TRAP = auto()
+    SHOCK_TRAP = auto()
+
+
+Treasure: TypeAlias = IDCard | Battery | Item | Filler | Trap | None  # noqa: UP040
+
+
+def _encode_items() -> dict[Treasure, int]:
+    """
+    Get a mapping of treasures to their encoded ID values.
+
+    These are used for item delivery in the AP mailbox code.
+    """
+    item_data: dict[Treasure, int] = {}
+    item_data[Item.EGG] = 0x01
+
+    # for idx, item in enumerate(Item):
+    #    item_data[item] = idx
+
+    for idx, item in enumerate(IDCard):
+        item_data[item] = 0x10 | idx
+
+    for idx, item in enumerate(Battery):
+        item_data[item] = 0x20 | idx
+
+    for idx, item in enumerate(Filler):
+        item_data[item] = 0x30 | idx
+
+    for idx, item in enumerate(Trap):
+        item_data[item] = 0x40 | idx
+
+    return item_data
+
+
+# Mapping of items to their encoded values for use with the
+# AP item delivery code.
+_ENCODED_ITEMS: Final[dict[Treasure, int]] = _encode_items()
+
+
+def get_encoded_item(item: Treasure) -> int:
+    """
+    Get the encoded integer ID for the given treasure
+    """
+    assert item in _ENCODED_ITEMS, f"Encoded item ID not defined for {item}"
+    return _ENCODED_ITEMS[item]

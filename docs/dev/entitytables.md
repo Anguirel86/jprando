@@ -108,6 +108,7 @@ Table of entity IDs (`0x7E3038`, used as a byte offset into `$80B2EA`). Some ent
 | `0x0052` | Gas canister projectile |
 | `0x0054` | Bolas primary ball |
 | `0x0056` | Bolas secondary / tertiary balls |
+| `0x0058` | Dilophosaur spit |
 | `0x005A` | Torches (6 on the main park gates) |
 
 ## Dynamic Entity Table
@@ -115,7 +116,7 @@ Table of entity IDs (`0x7E3038`, used as a byte offset into `$80B2EA`). Some ent
 | Table Index | Entity ID Address | Role |
 | :--- | :--- | :--- |
 | 0x03CE | 0x7E3406 | Unknown (First table slot) |
-| 0x03D2 | 0x7E340A | Player projectile slot 1 |
+| 0x03D2 | 0x7E340A | Player (or Dilophosaur) projectile slot 1 |
 | 0x03D4 | 0x7E340C | Player projectile slot 2 |
 | 0x03D6 | 0x7E340E | Player projectile slot 3 |
 | 0x03D8 | 0x7E3410 | Player projectile slot 4 |
@@ -261,10 +262,7 @@ This is the code that loads the tables.
 81B480  99 E0 3F       STA $3FE0,Y     -- Store to another WRAM table
 81B483  BF 71 BA 81    LDA $81BA71,X   -- Grab the 2nd word from the ROM table entry
 81B487  29 FF 00       AND #$00FF      -- Isolate the LSB
-81B48A  0A             ASL
-81B48B  0A             ASL
-81B48C  0A             ASL
-81B48D  0A             ASL             -- Shift left by 4
+       [ ... shift left by 4 ]
 81B48E  18             CLC
 81B48F  69 04 00       ADC #$0004      -- Add 4 (Shift entity position to mid-tile?)
 81B492  99 90 20       STA $2090,Y     -- Store to the entity X coord table at index Y
@@ -272,10 +270,7 @@ This is the code that loads the tables.
                                        -- 2090 is used for later nearby entity checks
 81B498  BF 71 BA 81    LDA $81BA71,X   -- Load the 2nd word again
 81B49C  29 00 FF       AND #$FF00      -- Grab the MSB this time
-81B49F  4A             LSR
-81B4A0  4A             LSR
-81B4A1  4A             LSR
-81B4A2  4A             LSR             -- Shift right by 4
+       [ ... shift right by 4 ]
 81B4A3  99 64 28       STA $2864,Y     -- Store to the entity Y coord table at index Y
 81B4A6  99 4E 2C       STA $2C4E,Y     -- Same as above
 81B4A9  BF 75 BA 81    LDA $81BA75,X   -- Grab the 4th word from the ROM table entry
@@ -284,22 +279,9 @@ This is the code that loads the tables.
 81B4AE  29 00 FF       AND #$FF00      -- Chop off LSB (MSB from before swap)
 81B4B1  99 D8 6E       STA $6ED8,Y     -- Store to elevation table
 81B4B4  A9 00 00       LDA #$0000      -- Set a bunch of other table entries to 0
-81B4B7  99 B4 47       STA $47B4,Y
-81B4BA  99 9E 4B       STA $4B9E,Y
-81B4BD  99 88 4F       STA $4F88,Y
-81B4C0  99 5C 57       STA $575C,Y
-81B4C3  99 46 5B       STA $5B46,Y
-81B4C6  99 30 5F       STA $5F30,Y
-81B4C9  99 1A 63       STA $631A,Y
-81B4CC  99 04 67       STA $6704,Y
-81B4CF  99 EE 6A       STA $6AEE,Y
-81B4D2  99 C2 72       STA $72C2,Y
-81B4D5  99 96 7A       STA $7A96,Y
-81B4D8  99 80 7E       STA $7E80,Y
-81B4DB  99 6A 82       STA $826A,Y
+       [ ... 13 array entries being set to 0]
 81B4DE  3A             DEC             -- accum -1 (now 0xFFFF)
-81B4DF  99 AC 76       STA $76AC,Y     -- Store 0xFFFF to a couple more WRAM tables
-81B4E2  99 54 86       STA $8654,Y
+       [ ... 2 more getting set to FFFF]
 81B4E5  8A             TXA   
 81B4E6  18             CLC
 81B4E7  69 07 00       ADC #$0007      -- Bump to next table entry

@@ -1,23 +1,16 @@
-from dataclasses import dataclass
 from functools import singledispatchmethod
 from typing import Final, Protocol
 
 from jprando.asm import assemble
 from jprando.asm import instructions as inst
+from jprando.asm.instructions import AddressingMode as am
+from jprando.items import itemtypes
 from jprando.items.itemtypes import Battery, IDCard, Item, Treasure
 from jprando.jpmap.entrancetypes import Location
 from jprando.jpmap.jpmap import TreasureMap
 from jprando.patches import Routine
+from jprando.rom import memory
 from jprando.rom.jprom import JPRom
-
-
-@dataclass(frozen=True)
-class ItemData:
-    """Store initialization data for items."""
-
-    item: Treasure
-    table_idx: int
-
 
 # Map the treasure locations to their indexes in the overworld entity table
 _OUTDOOR_LOCATION_INDEXES: Final[dict[Location, int]] = {
@@ -42,6 +35,31 @@ _OUTDOOR_LOCATION_INDEXES: Final[dict[Location, int]] = {
     Location.JOHN_HAMMOND_ID_CARD: 263,
 }
 
+_INDOOR_BATTERY_LOCATIONS: Final[dict[Location, int]] = {
+    Location.NORTH_UTILITY_SHED_BATTERY: 0,
+    Location.RAPTOR_PEN_BATTERY: 1,
+    Location.VISITOR_CENTER_BATTERY: 2,
+    Location.BEACH_UTILITY_SHED_BATTERY: 3,
+    Location.NUBLAR_UTILITY_SHED_BATTERY: 4,
+    Location.SHIP_BATTERY: 5,
+}
+
+_INDOOR_CARD_LOCATIONS: Final[dict[Location, int]] = {
+    # Nublar Utility Shed
+    Location.DONALD_GENNARO_ID_CARD: 4,
+    # Beach Utility Shed
+    Location.DENNIS_NEDRY_ID_CARD: 6,
+    Location.RAY_ARNOLD_ID_CARD: 5,
+    # Visitor Center,
+    Location.ALAN_GRANT_ID_CARD: 3,
+    # Raptor Pen
+    Location.IAN_MALCOLM_ID_CARD: 8,
+    Location.ROBERT_MULDOON_ID_CARD: 2,
+    # Ship
+    Location.HENRY_WU_ID_CARD: 7,
+    Location.ELLIE_SATLER_ID_CARD: 1,
+}
+
 # Map ID cards to their ID card table memory index
 _ID_CARD_INDEXES: Final[dict[IDCard, int]] = {
     IDCard.JOHN_HAMMOND: 0x0253,  # Already has an entry in the table
@@ -55,18 +73,6 @@ _ID_CARD_INDEXES: Final[dict[IDCard, int]] = {
     IDCard.IAN_MALCOLM: 0x0263,
 }
 
-# Map batteries to their memory indexes
-# Batteries are stored as 8 bit flags, rather than the 16 bit flags
-# used by ID cards.
-# TODO: Figure out the 8 vs 16 bit flag issue
-_BATTERY_INDEXES: Final[dict[Battery, int]] = {
-    Battery.NORTH_UTILITY_SHED: 0x1DE4,
-    Battery.RAPTOR_PEN: 0x1DE5,
-    Battery.VISITOR_CENTER: 0x1DE6,
-    Battery.BEACH_UTILITY_SHED: 0x1DE7,
-    Battery.NUBLAR_UTILITY_SHED: 0x1DE8,
-    Battery.SHIP: 0x1DE9,
-}
 
 # Map a progression item to its template index
 _ITEM_TEMPLATE_INDEXES: Final[dict[Treasure, int]] = {
@@ -94,13 +100,41 @@ _template_row_size: Final[int] = 12
 class TreasureWriterException(Exception):
     """Raised if errors occur while writing treasures to the ROM"""
 
-    ...
-
 
 class TreasureWriter(Protocol):
     """Protocol for classes that write treasures to the ROM"""
 
     def place_treasure(self, rom: JPRom, treasure: Treasure, location: Location) -> None: ...
+
+
+class IndoorTreasureWriter:
+    """
+    Writer class for indoor treasures.
+    """
+
+    def place_treasure(self, rom: JPRom, treasure: Treasure, location: Location):
+        """
+        Place treasure for an indoor location.
+        """
+        batt_loc = location in _INDOOR_BATTERY_LOCATIONS
+        card_loc = location in _INDOOR_CARD_LOCATIONS
+        if not batt_loc and not card_loc:
+            raise TreasureWriterException(f"Location {location} is not an indoor treasure location")
+
+        encoded_item = itemtypes.get_encoded_item(treasure)
+        if batt_loc:
+            idx = _INDOOR_BATTERY_LOCATIONS[location]
+            batt_table_sym = rom.symbols.get_symbol_data("Battery Pickup Table - Indoor")
+            if batt_table_sym is None:
+                raise TreasureWriterException("Indoor battery pickup table is not defined")
+            rom.write(batt_table_sym.addr + idx, encoded_item.to_bytes(1))
+        elif card_loc:
+            idx = _INDOOR_CARD_LOCATIONS[location]
+            card_table_sym = rom.symbols.get_symbol_data("ID Card Pickup Table - Indoor")
+            if card_table_sym is None:
+                raise TreasureWriterException("Indoor ID card pickup table is not defined")
+            # ID card table is 2 words per entry, so multiply index by 2
+            rom.write(card_table_sym.addr + (idx * 2), encoded_item.to_bytes(1))
 
 
 class OutdoorTreasureWriter:
@@ -171,15 +205,241 @@ def write_treasures(rom: JPRom, treasure_map: TreasureMap):
     Write treasures back to the ROM.
     """
     outdoor_writer = OutdoorTreasureWriter()
+    indoor_writer = IndoorTreasureWriter()
     for loc, treasure in treasure_map.items():
+        if treasure is None:
+            raise TreasureWriterException(f"No treasure for location {loc}")
+
         if loc in _OUTDOOR_LOCATION_INDEXES:
             outdoor_writer.place_treasure(rom, treasure, loc)
-            print(f"Placing {treasure} in {loc}")
+        elif loc in _INDOOR_BATTERY_LOCATIONS or loc in _INDOOR_CARD_LOCATIONS:
+            indoor_writer.place_treasure(rom, treasure, loc)
+        else:
+            raise TreasureWriterException(f"Unknown treasure locations {loc}")
+
+
+def _patch_outdoor_egg_pickup(rom: JPRom) -> None:
+    """
+    Patch the outdoor egg pickup routine to run through the common item delivery pipeline.
+
+    80CE52  CE 0F 0E       DEC $0E0F    -- Decrements the eggs remaining counter
+    80CE55  D0 06          BNE $80CE5D
+    80CE57  A9 FF FF       LDA #$FFFF
+    80CE5A  8D 89 02       STA $0289    -- Set the all eggs collected flag if applicable
+    80CE5D  A9 FF FF       LDA #$FFFF
+    80CE60  8D 11 0E       STA $0E11    -- Triggers the eggs remaining textbox
+    80CE63  9E 38 30       STZ $3038,X  -- Removes the egg from the map entities table
+    80CE66  A9 8F 00       LDA #$008F
+    80CE69  22 71 9B 83    JSL $839B71
+    """
+    encoded_egg = itemtypes.get_encoded_item(Item.EGG)
+    patch: Routine = [
+        # Zero out the world entity tracker for this egg
+        inst.LDA(0x0000, am.IMM16),
+        inst.STA(0x7E3038, am.LNG_X),
+        # Skip the eggs textbox and "all eggs collected" flag
+        #  - The item deliver pipeline will handle them.
+        # Send the egg through the pipeline
+        inst.SEP(0x20, am.IMM8),
+        inst.LDA(encoded_egg, am.IMM8),
+        inst.STA(memory.ITEM_RCV_ADDR, am.LNG),
+        inst.REP(0x20, am.IMM8),
+        # Trigger the collection sound effect
+        inst.LDA(0x008F, am.IMM16),
+        inst.JSL(0x839B71, am.LNG),
+        inst.RTL(),
+    ]
+    assembled_patch = assemble.assemble(patch)
+    addr = rom.reserve(len(assembled_patch))
+    rom.write(addr, assembled_patch)
+
+    hook: Routine = [inst.JSL(rom.to_cpu_addr(addr), am.LNG)]
+    hook_addr = rom.from_cpu_addr(0x80CE52)
+    hook_end = rom.from_cpu_addr(0x80CE6F)
+    rom.write_patch_with_padding(hook_addr, hook_end, assemble.assemble(hook))
+
+
+def _patch_outdoor_battery_and_id_pickup(rom: JPRom) -> None:
+    """
+    Patch the outdoor item pickup routine to add a handler for batteries and ID cards.
+    These essentially do the same thing now, so we can combine their handlers.
+
+    80C2F2  BD E0 3F       LDA $3FE0,X   -- Load item subtype
+    80C2F5  29 FF 01       AND #$01FF    -- Bottom 9 bits only
+
+                                         -- Dispatch based on type
+    80C2F8  C9 2A 00       CMP #$002A    -- Extra life
+    80C2FB  F0 0B          BEQ $80C308
+    80C2FD  C9 2C 00       CMP #$002C    -- Med kit
+    80C300  F0 11          BEQ $80C313
+    80C302  C9 2B 00       CMP #$002B    -- ID card  -- Hook here at the end
+    80C305  F0 17          BEQ $80C31E
+    80C307  60             RTS
+    """
+    patch: Routine = [
+        inst.CMP(0x002B, am.IMM16),
+        inst.BEQ("pickup handler"),
+        inst.CMP(0x002D, am.IMM16),
+        inst.BNE("end"),
+        "pickup handler",
+        inst.SEP(0x20, am.IMM8),
+        inst.LDA(0x7E43CA, am.LNG_X),
+        inst.TAX(),
+        # The item index field has been repurposed as an encoded item ID.
+        # Feed this into the generic item delivery pipeline
+        inst.STA(memory.ITEM_RCV_ADDR, am.LNG),
+        inst.REP(0x20, am.IMM8),  # Back to 16 bit accumulator mode
+        # Play the ID card pickup sound effect
+        inst.LDA(0x00A8, am.IMM16),
+        inst.JSL(0x839B71, am.LNG),
+        "end",
+        inst.JMP(0x80C307, am.LNG),
+    ]
+
+    assembled_patch = assemble.assemble(patch)
+    addr = rom.reserve(len(assembled_patch), name="Battery Pickup Handler - Outdoor")
+    rom.write(addr, assembled_patch)
+
+    hook: Routine = [
+        inst.JMP(rom.to_cpu_addr(addr), am.LNG),
+        inst.NOP(),
+    ]
+    rom.write(rom.from_cpu_addr(0x80C302), assemble.assemble(hook))
+
+    # NOTE: We could technically free the old card handling routine here
+    #       [0x803C1E - 0x803C2E]
+
+
+def _patch_indoor_id_card_pickup(rom: JPRom) -> None:
+    """
+    Patch the indoor ID card pickup routine to the flag into owned/collected portions.
+    Also handle any type of item, not just ID cards.
+
+    A1A388  B9 D8 AE       LDA $AED8,Y    -- Grab card index from map data
+    A1A38B  AA             TAX
+    A1A38C  A9 FF FF       LDA #$FFFF     -- Hook here
+    A1A38F  9F 53 02 80    STA $800253,X  -- Write 0xFFFF to the collected card index
+    A1A393  BF B0 DF A4    LDA $A4DFB0,X  -- Load string index?
+    A1A397  22 0D DF A4    JSL $A4DF0D    -- Display string?
+    A1A39B  A9 A8 00       LDA #$00A8     -- Load card pickup sound effect
+    A1A39E  20 4D B5       JSR $B54D      -- Play sound effect
+    A1A3A1  6B             RTL
+                         ----------------
+    """
+    card_table_sym = rom.symbols.get_symbol_data("ID Card Pickup Table - Indoor")
+    if card_table_sym is None:
+        raise TreasureWriterException("Indoor ID card pickup table symbol doesn't exist.")
+
+    patch: Routine = [
+        # Set the flag for this item location
+        inst.LDA(memory.ID_TABLE_BASE, am.LNG_X),
+        inst.ORA(memory.CHECKED_ID_CARD_LOC, am.IMM16),
+        inst.STA(memory.ID_TABLE_BASE, am.LNG_X),
+        # Get the actual item and send it through the item delivery pipeline
+        inst.SEP(0x20),
+        inst.LDA(rom.to_cpu_addr(card_table_sym.addr), am.LNG_X),
+        inst.BEQ("end"),  # TODO: Handling for AP Item type?
+        inst.STA(memory.ITEM_RCV_ADDR, am.LNG),
+        "end",
+        inst.REP(0x20),
+        inst.RTL(),
+    ]
+    assembled_patch = assemble.assemble(patch)
+    addr = rom.reserve(len(assembled_patch))
+    rom.write(addr, assembled_patch)
+
+    hook: Routine = [
+        inst.JSL(rom.to_cpu_addr(addr), am.LNG),
+    ]
+    hook_addr = rom.from_cpu_addr(0xA1A38C)
+    # NOTE: This leaves in the old string display and sound effect
+    #       We'll hijack these later.
+    hook_end = rom.from_cpu_addr(0xA1A392)
+    rom.write_patch_with_padding(hook_addr, hook_end, assemble.assemble(hook))
+
+
+def _patch_indoor_battery_pickup(rom: JPRom) -> None:
+    """
+    Patch the battery routines to split the flags into "collected" and "owned" and handle
+    non-battery items.
+
+    The battery flags are one byte each.
+    0x00 - Uncollected
+    0xFF - Collected
+
+    Split this byte in half, so that 0x0F means the location has been checked
+    and 0xF0 means the battery item has been obtained.
+
+
+    A1A652  AE B5 16       LDX $16B5      -- Load current map
+    A1A655  BF 70 A6 A1    LDA $A1A670,X  -- Get battery index from the table
+    A1A659  29 FF 00       AND #$00FF     -- Isolate only the byte we care about
+    A1A65C  AA             TAX
+    A1A65D  E2 20          SEP #$20
+                                          -- Hook here, index into our own table and set the item
+                                          -- to the AP item delivery mailbox and let the existing
+                                          -- item delivery code handle item disambiguation for us.
+    A1A65F  A9 FF          LDA #$FF
+    A1A661  9D E4 1D       STA $1DE4,X    -- Set this battery as acquired
+    A1A664  C2 20          REP #$20
+    A1A666  A9 FF FF       LDA #$FFFF
+    A1A669  8D 69 02       STA $0269      -- Set the "current building's battery" flag
+    """
+
+    batt_table_sym = rom.symbols.get_symbol_data("Battery Pickup Table - Indoor")
+    if batt_table_sym is None:
+        raise TreasureWriterException("Indoor battery pickup table symbol doesn't exist.")
+
+    patch: Routine = [
+        # X holds the battery index
+        # Store the flag for this location
+        # Currently in 8 bit accumulator mode
+        inst.LDA(memory.BATT_TABLE_START, am.LNG_X),
+        inst.ORA(memory.CHECKED_BATT_LOC, am.IMM8),
+        inst.STA(memory.BATT_TABLE_START, am.LNG_X),
+        # Read the actual item type from our table and store it to the
+        # item delivery mailbox address.
+        inst.LDA(rom.to_cpu_addr(batt_table_sym.addr), am.LNG_X),
+        inst.BEQ("end"),  # TODO: Eventual special handling for APItem type?
+        inst.STA(memory.ITEM_RCV_ADDR, am.LNG),
+        "end",
+        inst.REP(0x20),  # Back to 16 bit accumulator mode
+        inst.RTL(),
+    ]
+    assembled_patch = assemble.assemble(patch)
+    addr = rom.reserve(len(assembled_patch))
+    rom.write(addr, assembled_patch)
+
+    hook: Routine = [inst.JSL(rom.to_cpu_addr(addr), am.LNG)]
+    hook_addr = rom.from_cpu_addr(0xA1A65F)
+    hook_end = rom.from_cpu_addr(0xA1A66C)
+    rom.write_patch_with_padding(hook_addr, hook_end, assemble.assemble(hook))
+
+
+def _add_indoor_item_tables(rom: JPRom) -> None:
+    """
+    Add custom item tables for indoor battery and ID card locations.
+
+    In vanilla, the game uses the current map ID to index into a table of
+    battery flag offsets, which then gets used to toggle the correct
+    battery flag.  We're creating a separate item table that mimics the
+    battery table, but instead holds an item ID that can be fed into the
+    AP item delivery code.
+    """
+    batt_addr = rom.reserve(len(Battery), name="Battery Pickup Table - Indoor")
+    card_addr = rom.reserve(len(IDCard) * 2, name="ID Card Pickup Table - Indoor")
+    # Probably not necessary, but initialize them to all zeroes
+    rom.write(batt_addr, b"\00" * len(Battery))
+    rom.write(card_addr, b"\00" * len(Battery) * 2)
 
 
 def _add_new_item_templates(rom: JPRom) -> None:
     """
     Add the new item templates for ID cards, batteries, and AP item.
+
+    In vanilla, the index field is used to determine what index in WRAM to write when
+    this item is acquired.  We're repurposing this field as an item ID that gets fed
+    into the generic item delivery pipeline.
 
     NOTE: Must be called after the table is moved so there is enough
           space allocated for the new items.
@@ -191,11 +451,9 @@ def _add_new_item_templates(rom: JPRom) -> None:
     # Add the ID cards - Copy Hammond's ID card data as a base
     # Hammonds card data is at index 8 in the table
     card_template_data = bytearray(rom.read(table_symbol.addr + (8 * _template_row_size), _template_row_size))
-    for card, idx in _ID_CARD_INDEXES.items():
-        if card == IDCard.JOHN_HAMMOND:
-            continue
-
-        card_template_data[4:6] = idx.to_bytes(2, byteorder="little")
+    for card in IDCard:
+        encoded_item = itemtypes.get_encoded_item(card)
+        card_template_data[4:6] = encoded_item.to_bytes(2, byteorder="little")
         template_idx = _ITEM_TEMPLATE_INDEXES[card]
         addr = table_symbol.addr + (template_idx * _template_row_size)
         rom.write(addr, bytes(card_template_data))
@@ -204,11 +462,19 @@ def _add_new_item_templates(rom: JPRom) -> None:
     # NOTE: Batteries do not have an existing sprite
     #       Use the extra life for now until I get tiles made
     batt_template_data = bytearray(rom.read(table_symbol.addr + (6 * _template_row_size), _template_row_size))
-    for battery, idx in _BATTERY_INDEXES.items():
-        batt_template_data[4:6] = idx.to_bytes(2, byteorder="little")
+    for battery in Battery:
+        encoded_item = itemtypes.get_encoded_item(battery)
+        batt_template_data[4:6] = encoded_item.to_bytes(2, byteorder="little")
         template_idx = _ITEM_TEMPLATE_INDEXES[battery]
         addr = table_symbol.addr + (template_idx * _template_row_size)
         rom.write(addr, bytes(batt_template_data))
+
+    # Modify the egg template entry
+    egg_template_data = bytearray(rom.read(table_symbol.addr + (5 * _template_row_size), _template_row_size))
+    encoded_item = itemtypes.get_encoded_item(Item.EGG)
+    egg_template_data[4:6] = encoded_item.to_bytes(2, byteorder="little")
+    addr = table_symbol.addr + (5 * _template_row_size)
+    rom.write(addr, bytes(egg_template_data))
 
 
 def _relocate_item_template_table(rom: JPRom) -> None:
@@ -249,7 +515,7 @@ def _relocate_item_template_table(rom: JPRom) -> None:
     init_write_addrs = range(0x81B451, 0x81B478, 7)
     for idx, patch_addr in enumerate(init_write_addrs):
         read_addr = rom.to_cpu_addr(new_table_addr) + (idx * 2)
-        patch: Routine = [inst.LDA(read_addr, inst.AddressingMode.LNG_X)]
+        patch: Routine = [inst.LDA(read_addr, am.LNG_X)]
         rom.write(rom.from_cpu_addr(patch_addr), assemble.assemble(patch))
 
 
@@ -259,3 +525,8 @@ def apply_item_table_patch(rom: JPRom):
     """
     _relocate_item_template_table(rom)
     _add_new_item_templates(rom)
+    _patch_outdoor_battery_and_id_pickup(rom)
+    _patch_outdoor_egg_pickup(rom)
+    _add_indoor_item_tables(rom)
+    _patch_indoor_battery_pickup(rom)
+    _patch_indoor_id_card_pickup(rom)

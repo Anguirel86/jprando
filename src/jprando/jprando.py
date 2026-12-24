@@ -1,4 +1,4 @@
-from random import Random
+import random
 
 from jprando.items import itemwriter
 from jprando.items.itemfill import AssumedItemFill
@@ -12,7 +12,7 @@ class JPRandoException(Exception):
     pass
 
 
-def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
+def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: random.Random, seed: str | int):
     """
     Apply the requested patches to the provided JP ROM.
 
@@ -37,6 +37,22 @@ def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: Random):
     if not fill.place_items(rng, map_data):
         raise JPRandoException("Item placement failed")
     itemwriter.write_treasures(rom, map_data.treasure_map)
+    _write_spoiler_file(seed, map_data)
+
+
+def _write_spoiler_file(seed: str | int, map_data: jpmap.MapData):
+    """
+    Write a spoiler log for this seed.
+
+    Quick and dirty for testing - Clean this up later
+    """
+    with open("./spoiler_log.txt", "w") as file:
+        _ = file.write(f"seed: {seed}\n\n")
+        # Write item locations
+        _ = file.write("Item Placement:\n")
+        for loc, treasure in map_data.treasure_map.items():
+            _ = file.write(f"{loc:<30}: {treasure}\n")
+        # TODO: Write entrance rando stuff
 
 
 def main():
@@ -54,13 +70,15 @@ def main():
 
     # Create seeded RNG
     if cli_args.seed is not None:
-        rng = Random(cli_args.seed)
+        seed = cli_args.seed
+        rng = random.Random(seed)
     else:
-        rng = Random()
+        seed = random.getrandbits(64)
+        rng = random.Random(seed)
 
     print("Generating game...")
     rom = jprom.JPRom(cli_args.input_file)
-    patch_rom(flags, rom, rng)
+    patch_rom(flags, rom, rng, seed)
     print(f"Writing output ROM to {cli_args.output_file}...")
     rom.write_to_file(cli_args.output_file)
     print("Done. Welcome to Jurassic Park!")

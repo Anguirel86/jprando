@@ -4,6 +4,10 @@ from jprando.patches import Routine
 from jprando.rom import memory as mem
 from jprando.rom.jprom import JPRom
 
+# TODO: Revisit this file.  Some changes may be needed after the big rework to item writing
+#       Also look into adding a separate memory address to feed the item handling  pipeline
+#       with local items to avoid potentially stepping on AP item delivery.
+
 am = inst.AddressingMode
 
 
@@ -347,46 +351,47 @@ def _patch_id_card_pickup(rom: JPRom):
 
     rom.write(hook_addr, assemble.assemble(hook))
 
+    # NOTE: Handled by itemwriter.py - Probably remove this
     # Patch indoor ID card item pickup
     # Replace the LDA 0xFFFF with LDA 0x00FF
-    pickup_patch: Routine = [
-        inst.TAX(),
-        inst.LDA(id_table_base, am.LNG_X),
-        inst.ORA(mem.CHECKED_ID_CARD_LOC, am.IMM16),
-        inst.RTL(),
-    ]
-    assembled_pickup_patch = assemble.assemble(pickup_patch)
-    patch_addr = rom.reserve(len(assembled_pickup_patch))
-    rom.write(patch_addr, assembled_pickup_patch)
+    # pickup_patch: Routine = [
+    #    inst.TAX(),
+    #    inst.LDA(id_table_base, am.LNG_X),
+    #    inst.ORA(mem.CHECKED_ID_CARD_LOC, am.IMM16),
+    #    inst.RTL(),
+    # ]
+    # assembled_pickup_patch = assemble.assemble(pickup_patch)
+    # patch_addr = rom.reserve(len(assembled_pickup_patch))
+    # rom.write(patch_addr, assembled_pickup_patch)
 
-    pickup_hook_addr = 0x10A38B
-    # Now install the hook for the indoor ID pickup patch
-    id_pickup_hook: Routine = [inst.JSL(rom.to_cpu_addr(patch_addr))]
-    rom.write(pickup_hook_addr, assemble.assemble(id_pickup_hook))
+    # pickup_hook_addr = 0x10A38B
+    ## Now install the hook for the indoor ID pickup patch
+    # id_pickup_hook: Routine = [inst.JSL(rom.to_cpu_addr(patch_addr))]
+    # rom.write(pickup_hook_addr, assemble.assemble(id_pickup_hook))
 
+    # NOTE: Handled by itemwriter.py -
     # Patch the Hammond ID card pickup
     # This is the only ID card on the overworld
-    hammond_id_patch: Routine = [
-        inst.TAX(),
-        # Index is based on WRAM start, not id table start
-        inst.LDA(0x7E0000, am.LNG_X),
-        inst.ORA(mem.CHECKED_ID_CARD_LOC, am.IMM16),
-        inst.STA(0x7E0000, am.LNG_X),
-        inst.LDA(0x00A8, am.IMM16),
-        inst.RTL(),
-    ]
-    assembled_bytes = assemble.assemble(hammond_id_patch)
-    patch_addr = rom.reserve(len(assembled_bytes))
-    rom.write(patch_addr, assembled_bytes)
+    # hammond_id_patch: Routine = [
+    #    inst.TAX(),
+    #    # Index is based on WRAM start, not id table start
+    #    inst.LDA(0x7E0000, am.LNG_X),
+    #    inst.ORA(mem.CHECKED_ID_CARD_LOC, am.IMM16),
+    #    inst.STA(0x7E0000, am.LNG_X),
+    #    inst.LDA(0x00A8, am.IMM16),
+    #    inst.RTL(),
+    # ]
+    # assembled_bytes = assemble.assemble(hammond_id_patch)
+    # patch_addr = rom.reserve(len(assembled_bytes))
+    # rom.write(patch_addr, assembled_bytes)
 
-    hammond_id_hook_addr = 0x004321
-    hammond_id_hook: Routine = [
-        inst.NOP(),
-        inst.NOP(),
-        inst.JSL(rom.to_cpu_addr(patch_addr)),
-    ]
-
-    rom.write(hammond_id_hook_addr, assemble.assemble(hammond_id_hook))
+    # hammond_id_hook_addr = 0x004321
+    # hammond_id_hook: Routine = [
+    #    inst.NOP(),
+    #    inst.NOP(),
+    #    inst.JSL(rom.to_cpu_addr(patch_addr)),
+    # ]
+    # rom.write(hammond_id_hook_addr, assemble.assemble(hammond_id_hook))
 
 
 def _patch_battery_pickup(rom: JPRom):
@@ -400,27 +405,7 @@ def _patch_battery_pickup(rom: JPRom):
     Split this byte in half, so that 0x0F means the location has been checked
     and 0xF0 means the battery item has been obtained.
     """
-    # Patch the routine for picking up batteries
-    batt_loc_routine: Routine = [
-        inst.LDA(mem.BATT_TABLE_START, am.LNG_X),
-        inst.ORA(mem.CHECKED_BATT_LOC, am.IMM8),
-        inst.STA(mem.BATT_TABLE_START, am.LNG_X),
-        inst.RTL(),
-    ]
-
-    assembled_bytes = assemble.assemble(batt_loc_routine)
-    patch_addr = rom.reserve(len(assembled_bytes))
-    rom.write(patch_addr, assembled_bytes)
-
-    batt_loc_hook_addr = 0x10A65F
-    batt_loc_hook: Routine = [
-        inst.JSL(rom.to_cpu_addr(patch_addr)),
-        inst.REP(0x20),
-    ]
-
-    # This will also NOP out the instructions that set the current
-    # building's battery status.
-    rom.write_patch_with_padding(batt_loc_hook_addr, batt_loc_hook_addr + 13, assemble.assemble(batt_loc_hook))
+    # Actual flag splitting for the pickup code happens in the item writer
 
     # Patch the routine that checks battery status on building entry
     batt_load_hook_addr = 0x12007E
@@ -542,14 +527,14 @@ def _patch_egg_pickup(rom: JPRom, eggs_required: int):
     # TODO: Maybe hijack the text box here for an AP item related message
     #       instead of the default egg counter?
     #       For now, just disable the text box.
-    routine: Routine = [inst.LDA(0x0001, am.IMM16)]
-    rom.write(0x004E52, assemble.assemble(routine))
-    nop3 = bytes([0xEA] * 3)
-    rom.write(rom.from_cpu_addr(0x80CE60), nop3)
+    # routine: Routine = [inst.LDA(0x0001, am.IMM16)]
+    # rom.write(0x004E52, assemble.assemble(routine))
+    # nop3 = bytes([0xEA] * 3)
+    # rom.write(rom.from_cpu_addr(0x80CE60), nop3)
 
     # Set the user configured number of eggs required to complete the game
     # Overwrite the instruction that sets this initial value on new game.
-    routine = [inst.LDA(eggs_required, am.IMM16)]
+    routine: Routine = [inst.LDA(eggs_required, am.IMM16)]
     rom.write(0x00D7E9, assemble.assemble(routine))
 
 
