@@ -1,4 +1,9 @@
 import jprando.jprando
 
-if __name__ == "__main__":
+
+def main():
     jprando.jprando.main()
+
+
+if __name__ == "__main__":
+    main()

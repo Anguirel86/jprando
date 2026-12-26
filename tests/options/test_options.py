@@ -41,9 +41,9 @@ class TestGetArgParser(unittest.TestCase):
     def test_boolean_arguments_default_to_none(self):
         args = self.parser.parse_args([])
 
-        self.assertFalse(hasattr(args, "entrance_rando"))
-        self.assertFalse(hasattr(args, "multiworld"))
-        self.assertFalse(hasattr(args, "infinite_ammo"))
+        self.assertEqual(args.entrance_rando, None)
+        self.assertEqual(args.multiworld, None)
+        self.assertEqual(args.infinite_ammo, None)
 
     def test_nested_dataclass_arguments_are_available(self):
         args = self.parser.parse_args(

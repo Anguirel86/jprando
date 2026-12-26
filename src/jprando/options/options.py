@@ -154,7 +154,7 @@ def get_arg_parser() -> argparse.ArgumentParser:
                 _ = target_parser.add_argument(f"--{name}", help=help_text, type=int, default=argparse.SUPPRESS)
             elif field_type is bool:
                 _ = target_parser.add_argument(
-                    f"--{name}", help=help_text, action="store_true", default=argparse.SUPPRESS
+                    f"--{name}", help=help_text, action=argparse.BooleanOptionalAction, default=None
                 )
             elif isinstance(field_type, type) and issubclass(field_type, Enum):
                 _ = target_parser.add_argument(
@@ -192,6 +192,10 @@ def _extract_args(obj: OptionDataclassType, settings: Mapping[str, object]) -> b
         value = settings[f.name]
 
         if field_type is bool:
+            if value is None:
+                # Defaults to None if not provided
+                continue
+
             if not isinstance(value, bool):
                 raise OptionsException(f"Expected bool for {f.name} but got {type(value).__name__}")
             setattr(obj, f.name, value)
