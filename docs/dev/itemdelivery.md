@@ -17,15 +17,15 @@ JPRando uses a unified item delivery pipeline across indoor and outdoor location
 JPRando injects a trampoline into both the **outdoor main loop** (`$81834E`, wrapping `JSL $81C63A`) and the **indoor main loop** (`$A48551`, wrapping `JSL $A48E68`) so the delivery routine executes once per game loop regardless of whether the player is outside or inside a building.
 
 1. **Prioritized Mailbox Polling:**
-   * **Check Local First:** The consumer reads `LOCAL_ITEM_RCV_ADDR` first. Because in-game pickups execute synchronously on a single frame without a retry queue, local items always take priority. If non-zero, the routine delivers the item, clears `LOCAL_ITEM_RCV_ADDR` to `0x00`, and returns immediately—leaving any pending Archipelago item to be processed on the very next frame.
+   * **Check Local First:** The consumer reads `LOCAL_ITEM_RCV_ADDR` first. Because in-game pickups execute synchronously on a single frame without a retry queue, local items always take priority. If non-zero, the routine delivers the item, clears `LOCAL_ITEM_RCV_ADDR` to `0x00`, and returns immediately-leaving any pending Archipelago item to be processed on the very next frame.
    * **Check Archipelago Second:** If `LOCAL_ITEM_RCV_ADDR` is `0x00`, the consumer reads `AP_ITEM_RCV_ADDR`. Because the Archipelago client waits until this address reads `0x00` before sending the next queued item, delaying delivery by one frame is completely safe. If both mailboxes are `0x00`, the routine exits immediately.
 2. **Dispatch by Routing ID:**
    * `0x01` (**Raptor Egg**): Decrements `EGG_CNT_ADDR`. When the counter reaches `0`, sets `ALL_EGGS_COLLECTED` (`$0289`) to `0xFFFF`.
    * `0x02` (**Nerve Gas**): Sets the `HAS_NERVE_GAS` bitmask on `NERVE_GAS_FLAG_ADDR`.
-   * `0x10`–`0x18` (**ID Cards**): Masks the lower nibble (`& 0x0F`), doubles it for word alignment, and `ORA`s `HAS_ID_CARD` (`0xFF00`) into `ID_TABLE_BASE,X` (`$7E0253`).
-   * `0x20`–`0x25` (**Batteries**): Masks the lower nibble (`& 0x0F`) and `ORA`s `HAS_BATT` (`0xF0`) into `BATT_TABLE_START,X` (`$7E1DE4`).
-   * `0x30`–`0x32` (**Filler**): `0x30` resets `DAMAGE_TAKEN_ADDR` to `0x0000` (First Aid Kit); `0x31` adds `10` (`0x0A`) to `PRIMARY_WEAPON_AMMO`; `0x32` adds `10` (`0x0A`) to `SECONDARY_WEAPON_AMMO`.
-   * `0x40`–`0x41` (**Traps**): `0x40` writes `0x60` to `SPIT_TRAP_ADDR` (`$7E03BE`, causing wander movement on the overworld); `0x41` adds `0x50` to `DAMAGE_TAKEN_ADDR` and sets `OW_FORCED_ANIMATION_PTR` to `0x0250` (electrocution animation).
+   * `0x10`-`0x18` (**ID Cards**): Masks the lower nibble (`& 0x0F`), doubles it for word alignment, and `ORA`s `HAS_ID_CARD` (`0xFF00`) into `ID_TABLE_BASE,X` (`$7E0253`).
+   * `0x20`-`0x25` (**Batteries**): Masks the lower nibble (`& 0x0F`) and `ORA`s `HAS_BATT` (`0xF0`) into `BATT_TABLE_START,X` (`$7E1DE4`).
+   * `0x30`-`0x32` (**Filler**): `0x30` resets `DAMAGE_TAKEN_ADDR` to `0x0000` (First Aid Kit); `0x31` adds `10` (`0x0A`) to `PRIMARY_WEAPON_AMMO`; `0x32` adds `10` (`0x0A`) to `SECONDARY_WEAPON_AMMO`.
+   * `0x40`-`0x41` (**Traps**): `0x40` writes `0x60` to `SPIT_TRAP_ADDR` (`$7E03BE`, causing wander movement on the overworld); `0x41` adds `0x50` to `DAMAGE_TAKEN_ADDR` and sets `OW_FORCED_ANIMATION_PTR` to `0x0250` (electrocution animation).
 3. **Acknowledge & Sync:**
    * **Local items:** Resets `LOCAL_ITEM_RCV_ADDR` to `0x00`.
    * **Archipelago items:** Increments `ITEM_CNT_ADDR` (keeping the multiworld received-item index strictly synced with the AP server) and resets `AP_ITEM_RCV_ADDR` to `0x00`.

@@ -1,3 +1,6 @@
+import ctypes
+from typing import final
+
 from jprando.jpmap.entrancetypes import (
     COORD_IDX_TABLE,
     ENTRANCE_DATA,
@@ -8,10 +11,51 @@ from jprando.jpmap.jpmap import Connectors, ConnectorType, MapData
 from jprando.rom.jprom import JPRom
 
 
+@final
+class CoordTableRecord(ctypes.LittleEndianStructure):
+    x_coord: int = 0
+    y_coord: int = 0
+    z_coord: int = 0
+    sentinel: int = 0
+
+    _pack_ = 1
+    _fields_ = [
+        ("x_coord", ctypes.c_uint16),
+        ("y_coord", ctypes.c_uint16),
+        ("z_coord", ctypes.c_uint16),
+        ("sentinel", ctypes.c_uint16),
+    ]
+
+
+@final
+class EntranceTableRecord(ctypes.LittleEndianStructure):
+    chunk_id: int = 0
+    map_id: int = 0
+    _pack_ = 1
+    _fields_ = [
+        ("chunk_id", ctypes.c_uint16),
+        ("map_id", ctypes.c_uint16),
+    ]
+
+
+# Verify record sizes
+assert ctypes.sizeof(CoordTableRecord) == 8
+assert ctypes.sizeof(EntranceTableRecord) == 4
+
+
 def apply_entrance_rando(rom: JPRom, map_data: MapData):
     """
     Apply entrance rando for building entrances.
     """
+
+    # Register symbols for the exit coord and map ID tables.
+    _ = rom.symbols.register_symbol("Entrance Table", 0x8903, 15 * ctypes.sizeof(EntranceTableRecord))
+    _ = rom.symbols.register_symbol("Coord Table", 0x893F, 13 * ctypes.sizeof(CoordTableRecord))
+
+    # Get bounded region reader/writer objects for the tables
+    entrance_table = rom.get_region("Entrance Table")
+    coord_table = rom.get_region("Coord Table")
+
     outdoor_regions: list[JPRegion] = [
         JPRegion.OW_SOUTH_REGION,
         JPRegion.OW_CENTRAL_REGION,
@@ -19,9 +63,6 @@ def apply_entrance_rando(rom: JPRom, map_data: MapData):
         JPRegion.OW_RAPTOR_NEST_REGION,
         JPRegion.OW_VISITOR_CENTER_ROOF,
     ]
-
-    map_id_table_start: int = 0x8907
-    map_coord_table_start: int = 0x8947
 
     # Build up a list of all outdoor exits
     outdoor_exits: Connectors = []
@@ -35,17 +76,14 @@ def apply_entrance_rando(rom: JPRom, map_data: MapData):
         if conn.to_node.map_id is not None:
             # Write the new map id to the ROM table to redirect this entrance
             # Table entries are 4 bytes. The last 2 bytes are the little endian map id
-            map_id_addr = map_id_table_start + (4 * entr_data.building_table_idx) + 2
-            new_map_id = conn.to_node.map_id.to_bytes(2, byteorder="little")
-            rom.write(map_id_addr, new_map_id)
+            for idx in entr_data.building_table_idxs:
+                with entrance_table.edit_record(EntranceTableRecord, idx) as record:
+                    record.map_id = conn.to_node.map_id
 
             # Update the coord table. Determines where players end up on the
             # world map when leaving a building
             coord_idx = COORD_IDX_TABLE[conn.to_node.map_id]
-            coord_id_addr = map_coord_table_start + (8 * coord_idx)
-            rom.write(
-                coord_id_addr,
-                entr_data.coords.x.to_bytes(2, byteorder="little"),
-            )
-            rom.write(coord_id_addr + 2, entr_data.coords.y.to_bytes(2, byteorder="little"))
-            rom.write(coord_id_addr + 4, entr_data.coords.z.to_bytes(2, byteorder="little"))
+            with coord_table.edit_record(CoordTableRecord, coord_idx) as record:
+                record.x_coord = entr_data.coords.x
+                record.y_coord = entr_data.coords.y
+                record.z_coord = entr_data.coords.z

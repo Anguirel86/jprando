@@ -1,13 +1,156 @@
+import ctypes
 import hashlib
 import io
 import typing
+from collections.abc import Generator
+from contextlib import contextmanager
 
 from jprando.rom.freespace import FreeSpaceManager
-from jprando.rom.symbolregistry import SymbolRegistry
+from jprando.rom.symbolregistry import SymbolMetadata, SymbolRegistry
 
 
 class JPRomException(Exception):
     pass
+
+
+class BoundedRegion:
+    """
+    Handle reads and writes within a bounded region of ROM.
+
+    Enforces that reads and writes to a reserved area do not over/underflow the bounds of its symbol.
+    """
+
+    def __init__(self, rom: "JPRom", symbol: SymbolMetadata):
+        if symbol.size < 0:
+            raise JPRomException(f"Symbol {symbol.name} cannot have negative size: {symbol.size}")
+        self._symbol: SymbolMetadata = symbol
+        self._rom: JPRom = rom
+
+    @property
+    def address(self) -> int:
+        """Get the starting address of this writer."""
+        return self._symbol.addr
+
+    @property
+    def size(self) -> int:
+        """Get the byte size of this writer's symbol."""
+        return self._symbol.size
+
+    def memset(self, value: int) -> None:
+        """
+        Set all bytes in this writer's range to the given value.
+
+        Value must fit into an unsigned byte (0x00 - 0xFF).
+        """
+        if not (0 <= value <= 0xFF):
+            raise JPRomException(f"Invalid byte value for memset: {hex(value)}")
+        self._rom.write_raw(self._symbol.addr, bytes([value]) * self._symbol.size)
+
+    def write(self, data: bytes) -> None:
+        """Write the given data starting at the beginning address of this symbol."""
+        self.write_abs(self._symbol.addr, data)
+
+    def write_rel(self, offset: int, data: bytes) -> None:
+        """Write the given data at a relative byte offset from the start of this symbol."""
+        if offset < 0:
+            raise JPRomException(f"Negative offset {offset} for symbol {self._symbol.name}")
+        self.write_abs(self._symbol.addr + offset, data)
+
+    def write_abs(self, addr: int, data: bytes) -> None:
+        """
+        Write the given data to the ROM starting at the given absolute ROM address.
+
+        Validate that the write falls within the bounds of the registered symbol.
+        """
+        region_start = self._symbol.addr
+        region_end = region_start + self._symbol.size
+        write_end = addr + len(data)
+
+        if not (region_start <= addr and write_end <= region_end):
+            raise JPRomException(
+                f"Write at {hex(addr)} ({len(data)} bytes) falls outside symbol "
+                + f"{self._symbol.name} ({hex(region_start)}..{hex(region_end - 1)})."
+            )
+
+        self._rom.write_raw(addr, data)
+
+    def write_entry(self, index: int, entry_size: int, data: bytes) -> None:
+        """
+        Write a single fixed-size entry into a table symbol by zero-based index.
+        """
+        if index < 0:
+            raise JPRomException(f"Negative table index {index} for symbol {self._symbol.name}")
+        if len(data) != entry_size:
+            raise JPRomException(
+                f"Entry data length ({len(data)} bytes) does not match entry size "
+                + f"({entry_size} bytes) for symbol {self._symbol.name}"
+            )
+
+        self.write_rel(index * entry_size, data)
+
+    def write_record(self, record: ctypes.Structure, idx: int) -> None:
+        """Convenience method to write a generic record type to a table."""
+        raw_bytes = bytes(record)
+        self.write_entry(idx, len(raw_bytes), raw_bytes)
+
+    def read(self) -> bytes:
+        """Read all bytes within the bounds of this symbol."""
+        return self.read_abs(self._symbol.addr, self._symbol.size)
+
+    def read_rel(self, offset: int, size: int) -> bytes:
+        """
+        Read the given number of bytes at a relative byte offset from the start of this symbol.
+        """
+        if offset < 0:
+            raise JPRomException(f"Negative offset {offset} for symbol {self._symbol.name}")
+        if size < 0:
+            raise JPRomException(f"Negative read size {size} for symbol {self._symbol.name}")
+        return self.read_abs(self._symbol.addr + offset, size)
+
+    def read_abs(self, addr: int, size: int) -> bytes:
+        """
+        Read the given number of bytes from the ROM starting at the given absolute ROM address.
+
+        Validate that the read falls within the bounds of the registered symbol.
+        """
+        if size < 0:
+            raise JPRomException(f"Negative read size {size} for symbol {self._symbol.name}")
+
+        region_start = self._symbol.addr
+        region_end = region_start + self._symbol.size
+        read_end = addr + size
+
+        if not (region_start <= addr and read_end <= region_end):
+            raise JPRomException(
+                f"Read at {hex(addr)} ({size} bytes) falls outside symbol "
+                + f"{self._symbol.name} ({hex(region_start)}..{hex(region_end - 1)})."
+            )
+
+        return self._rom.read(addr, size)
+
+    def read_entry(self, index: int, entry_size: int) -> bytes:
+        """
+        Read a single fixed-size entry from a table symbol by zero-based index.
+        """
+        if index < 0:
+            raise JPRomException(f"Negative table index {index} for symbol {self._symbol.name}")
+        if entry_size <= 0:
+            raise JPRomException(f"Invalid entry size ({entry_size} bytes) for symbol {self._symbol.name}")
+
+        return self.read_rel(index * entry_size, entry_size)
+
+    def read_record[T: ctypes.Structure](self, record_type: type[T], idx: int) -> T:
+        """Convenience method to read a generic record type from a table."""
+        size = ctypes.sizeof(record_type)
+        raw_bytes = self.read_entry(idx, size)
+        return record_type.from_buffer_copy(raw_bytes)
+
+    @contextmanager
+    def edit_record[T: ctypes.Structure](self, record_type: type[T], index: int) -> Generator[T, None, None]:
+        """Read a record, yield it for in-place mutation, and write it back on clean exit."""
+        record = self.read_record(record_type, index)
+        yield record
+        self.write_record(record, index)
 
 
 @typing.final
@@ -135,9 +278,12 @@ class JPRom:
         _ = self._rom_buf.seek(addr)
         return self._rom_buf.read(size)
 
-    def write(self, addr: int, data: bytes) -> None:
+    def write_raw(self, addr: int, data: bytes) -> None:
         """
         Write the given data starting at the given address.
+
+        NOTE: Use the get_writer() method for general ROM writes.  It provides a safer interface
+              with stronger bounds checking.
         """
         if addr < 0:
             raise JPRomException(f"Invalid start address. Cannot be less than zero: {addr}")
@@ -157,7 +303,7 @@ class JPRom:
         if total_bytes < len(data):
             raise JPRomException("Data overlaps end address")
 
-        self.write(addr, data)
+        self.write_raw(addr, data)
         pad_bytes = total_bytes - len(data)
         # TODO: This could be smarter for big gaps with a jump or branch
         #       instead of a long string of NOPs.
@@ -165,24 +311,37 @@ class JPRom:
         _ = self._rom_buf.seek(addr + len(data))
         _ = self._rom_buf.write(nops)
 
-    def reserve(self, requested_size: int, addr: int | None = None, name: str | None = None) -> int:
+    def get_region(self, symbol_name: str) -> BoundedRegion:
+        """
+        Get a writer for the given symbol.
+
+        Writers provide checks to prevent writing out of bounds of the reserved symbol.
+        """
+        sym = self.symbols.get_symbol_data(symbol_name)
+        if sym is None:
+            raise JPRomException(f"Symbol {symbol_name} is not registered.")
+
+        return BoundedRegion(self, sym)
+
+    def reserve(self, requested_size: int, name: str, addr: int | None = None) -> BoundedRegion:
         """
         Get the next free address to store data to the ROM.
         This is a ROM (file) address, not a CPU address.
         Requested_size is the size of the requested free space in bytes.
         The requested space will be reserved.
 
-        If a name is provided, the reserved space will be listed in the
-        ROM's symbol registry.
+        The reserved space will be listed in the ROM's symbol registry using
+        the provided name.
 
         NOTE: If a specific address is not supplied, the first available
               block with enough space will be chosen automatically.
         """
         reserved_addr = self.free_space_manager.reserve(requested_size, addr)
-        if name is not None:
-            self.symbols.register_symbol(name, reserved_addr, requested_size)
+        if name == "":
+            raise JPRomException("A symbol name must be provided to reserve ROM space")
+        sym = self.symbols.register_symbol(name, reserved_addr, requested_size)
 
-        return reserved_addr
+        return BoundedRegion(self, sym)
 
     def get_buffer(self) -> memoryview:
         """
@@ -195,7 +354,7 @@ class JPRom:
         Recalculate and write the ROM checksum to finalize this ROM.
         """
         # Reset the checksum to a known neutral value before calculating.
-        # This was already done in the constructor, but do it again just incase
+        # This was already done in the constructor, but do it again just in case
         # the user changed the checksum at some point.
         _ = self._rom_buf.seek(0x7FDC)
         _ = self._rom_buf.write(bytes([0x00, 0x00, 0xFF, 0xFF]))
@@ -211,8 +370,8 @@ class JPRom:
             checksum = (sum_first_2mb + sum_mirror_new_banks) & 0xFFFF
             complement = checksum ^ 0xFFFF
 
-        self.write(0x7FDE, checksum.to_bytes(2, byteorder="little", signed=False))
-        self.write(0x7FDC, complement.to_bytes(2, byteorder="little", signed=False))
+        self.write_raw(0x7FDE, checksum.to_bytes(2, byteorder="little", signed=False))
+        self.write_raw(0x7FDC, complement.to_bytes(2, byteorder="little", signed=False))
 
     def write_to_file(self, file_name: str) -> None:
         """

@@ -1,5 +1,6 @@
+import ctypes
 from functools import singledispatchmethod
-from typing import Final, Protocol
+from typing import Final, Protocol, final
 
 from jprando.asm import assemble
 from jprando.asm import instructions as inst
@@ -11,6 +12,46 @@ from jprando.jpmap.jpmap import TreasureMap
 from jprando.patches import Routine
 from jprando.rom import memory
 from jprando.rom.jprom import JPRom
+
+
+@final
+class OutdoorEntityRecord(ctypes.LittleEndianStructure):
+    template_idx: int = 0
+    coords: int = 0
+    entity_subtype: int = 0
+    elevation: int = 0
+
+    _pack_ = 1
+    _fields_ = [
+        ("template_idx", ctypes.c_uint16),
+        ("coords", ctypes.c_uint16),
+        ("entity_subtype", ctypes.c_uint16),
+        ("elevation", ctypes.c_uint8),
+    ]
+
+@final
+class TemplateTableRecord(ctypes.LittleEndianStructure):
+    field1: int = 0
+    count: int = 0
+    index: int = 0
+    field4: int = 0
+    entity_type: int = 0
+    field6: int = 0
+
+    _pack_ = 1
+    _fields_ = [
+        ("field1", ctypes.c_uint16),
+        ("count", ctypes.c_uint16),
+        ("index", ctypes.c_uint16),
+        ("field4", ctypes.c_uint16),
+        ("entity_type", ctypes.c_uint16),
+        ("field6", ctypes.c_uint16),
+    ]
+
+
+# Verify record size
+assert ctypes.sizeof(OutdoorEntityRecord) == 7
+assert ctypes.sizeof(TemplateTableRecord) == 12
 
 # Map the treasure locations to their indexes in the overworld entity table
 _OUTDOOR_LOCATION_INDEXES: Final[dict[Location, int]] = {
@@ -94,7 +135,7 @@ _ITEM_TEMPLATE_INDEXES: Final[dict[Treasure, int]] = {
 }
 
 # Template table rows are 12 bytes each
-_template_row_size: Final[int] = 12
+_template_row_size: Final[int] = ctypes.sizeof(TemplateTableRecord)
 
 
 class TreasureWriterException(Exception):
@@ -124,17 +165,14 @@ class IndoorTreasureWriter:
         encoded_item = itemtypes.get_encoded_item(treasure)
         if batt_loc:
             idx = _INDOOR_BATTERY_LOCATIONS[location]
-            batt_table_sym = rom.symbols.get_symbol_data("Battery Pickup Table - Indoor")
-            if batt_table_sym is None:
-                raise TreasureWriterException("Indoor battery pickup table is not defined")
-            rom.write(batt_table_sym.addr + idx, encoded_item.to_bytes(1))
+            batt_table = rom.get_region("Battery Pickup Table - Indoor")
+            # 1 byte per entry
+            batt_table.write_entry(idx, 1, encoded_item.to_bytes(1))
         elif card_loc:
             idx = _INDOOR_CARD_LOCATIONS[location]
-            card_table_sym = rom.symbols.get_symbol_data("ID Card Pickup Table - Indoor")
-            if card_table_sym is None:
-                raise TreasureWriterException("Indoor ID card pickup table is not defined")
-            # ID card table is 2 words per entry, so multiply index by 2
-            rom.write(card_table_sym.addr + (idx * 2), encoded_item.to_bytes(1))
+            card_table = rom.get_region("ID Card Pickup Table - Indoor")
+            # 2 bytes per entry
+            card_table.write_entry(idx, 2, encoded_item.to_bytes(2, byteorder="little"))
 
 
 class OutdoorTreasureWriter:
@@ -171,8 +209,8 @@ class OutdoorTreasureWriter:
     @_write_treasure_entry.register
     def _write_battery(self, treasure: Battery, index: int, rom: JPRom) -> None:
         """Write battery type treasure"""
-        card_template_idx = _ITEM_TEMPLATE_INDEXES[treasure] * _template_row_size
-        self._set_treasure_type(rom, index, card_template_idx, 0x082D)
+        batt_template_idx = _ITEM_TEMPLATE_INDEXES[treasure] * _template_row_size
+        self._set_treasure_type(rom, index, batt_template_idx, 0x082D)
 
     @_write_treasure_entry.register
     def _write_idcard(self, treasure: IDCard, index: int, rom: JPRom) -> None:
@@ -188,16 +226,14 @@ class OutdoorTreasureWriter:
         egg_property_idx: int = 0x3C
         self._set_treasure_type(rom, index, egg_property_idx, 0x0000)
 
-    def _set_treasure_type(self, rom: JPRom, index: int, property_idx: int, subtype: int) -> None:
+    def _set_treasure_type(self, rom: JPRom, index: int, template_idx: int, subtype: int) -> None:
         """
         Update the outdoor entity table at the given index with the new type.
         """
-        if index < 0 or index > self._entity_table_max_idx:
-            raise TreasureWriterException(f"Invalid table index: {index}")
-
-        addr = self._entity_table_start_addr + (index * self._entity_table_entry_size)
-        rom.write(addr, property_idx.to_bytes(2, byteorder="little"))
-        rom.write(addr + 4, subtype.to_bytes(2, byteorder="little"))
+        entity_table = rom.get_region("Outdoor Entity Table")
+        with entity_table.edit_record(OutdoorEntityRecord, index) as record:
+            record.template_idx = template_idx
+            record.entity_subtype = subtype
 
 
 def write_treasures(rom: JPRom, treasure_map: TreasureMap):
@@ -250,10 +286,10 @@ def _patch_outdoor_egg_pickup(rom: JPRom) -> None:
         inst.RTL(),
     ]
     assembled_patch = assemble.assemble(patch)
-    addr = rom.reserve(len(assembled_patch))
-    rom.write(addr, assembled_patch)
+    patch_writer = rom.reserve(len(assembled_patch), "Patch - Outdoor Egg Pickup")
+    patch_writer.write(assembled_patch)
 
-    hook: Routine = [inst.JSL(rom.to_cpu_addr(addr), am.LNG)]
+    hook: Routine = [inst.JSL(rom.to_cpu_addr(patch_writer.address), am.LNG)]
     hook_addr = rom.from_cpu_addr(0x80CE52)
     hook_end = rom.from_cpu_addr(0x80CE6F)
     rom.write_patch_with_padding(hook_addr, hook_end, assemble.assemble(hook))
@@ -297,14 +333,14 @@ def _patch_outdoor_battery_and_id_pickup(rom: JPRom) -> None:
     ]
 
     assembled_patch = assemble.assemble(patch)
-    addr = rom.reserve(len(assembled_patch), name="Battery Pickup Handler - Outdoor")
-    rom.write(addr, assembled_patch)
+    patch_writer = rom.reserve(len(assembled_patch), name="Battery Pickup Handler - Outdoor")
+    patch_writer.write(assembled_patch)
 
     hook: Routine = [
-        inst.JMP(rom.to_cpu_addr(addr), am.LNG),
+        inst.JMP(rom.to_cpu_addr(patch_writer.address), am.LNG),
         inst.NOP(),
     ]
-    rom.write(rom.from_cpu_addr(0x80C302), assemble.assemble(hook))
+    rom.write_raw(rom.from_cpu_addr(0x80C302), assemble.assemble(hook))
 
     # NOTE: We could technically free the old card handling routine here
     #       [0x803C1E - 0x803C2E]
@@ -338,18 +374,18 @@ def _patch_indoor_id_card_pickup(rom: JPRom) -> None:
         # Get the actual item and send it through the item delivery pipeline
         inst.SEP(0x20),
         inst.LDA(rom.to_cpu_addr(card_table_sym.addr), am.LNG_X),
-        inst.BEQ("end"),  # TODO: Handling for AP Item type?
+        inst.BEQ("end"),
         inst.STA(memory.ITEM_RCV_ADDR, am.LNG),
         "end",
         inst.REP(0x20),
         inst.RTL(),
     ]
     assembled_patch = assemble.assemble(patch)
-    addr = rom.reserve(len(assembled_patch))
-    rom.write(addr, assembled_patch)
+    patch_writer = rom.reserve(len(assembled_patch), "Patch: Indoor ID Card Pickup")
+    patch_writer.write(assembled_patch)
 
     hook: Routine = [
-        inst.JSL(rom.to_cpu_addr(addr), am.LNG),
+        inst.JSL(rom.to_cpu_addr(patch_writer.address), am.LNG),
     ]
     hook_addr = rom.from_cpu_addr(0xA1A38C)
     # NOTE: This leaves in the old string display and sound effect
@@ -407,10 +443,10 @@ def _patch_indoor_battery_pickup(rom: JPRom) -> None:
         inst.RTL(),
     ]
     assembled_patch = assemble.assemble(patch)
-    addr = rom.reserve(len(assembled_patch))
-    rom.write(addr, assembled_patch)
+    patch_writer = rom.reserve(len(assembled_patch), "Patch: Indoor Battery Pickup")
+    patch_writer.write(assembled_patch)
 
-    hook: Routine = [inst.JSL(rom.to_cpu_addr(addr), am.LNG)]
+    hook: Routine = [inst.JSL(rom.to_cpu_addr(patch_writer.address), am.LNG)]
     hook_addr = rom.from_cpu_addr(0xA1A65F)
     hook_end = rom.from_cpu_addr(0xA1A66C)
     rom.write_patch_with_padding(hook_addr, hook_end, assemble.assemble(hook))
@@ -426,11 +462,11 @@ def _add_indoor_item_tables(rom: JPRom) -> None:
     battery table, but instead holds an item ID that can be fed into the
     AP item delivery code.
     """
-    batt_addr = rom.reserve(len(Battery), name="Battery Pickup Table - Indoor")
-    card_addr = rom.reserve(len(IDCard) * 2, name="ID Card Pickup Table - Indoor")
+    batt_table = rom.reserve(len(Battery), name="Battery Pickup Table - Indoor")
+    card_table = rom.reserve(len(IDCard) * 2, name="ID Card Pickup Table - Indoor")
     # Probably not necessary, but initialize them to all zeroes
-    rom.write(batt_addr, b"\00" * len(Battery))
-    rom.write(card_addr, b"\00" * len(Battery) * 2)
+    batt_table.memset(0x00)
+    card_table.memset(0x00)
 
 
 def _add_new_item_templates(rom: JPRom) -> None:
@@ -444,37 +480,28 @@ def _add_new_item_templates(rom: JPRom) -> None:
     NOTE: Must be called after the table is moved so there is enough
           space allocated for the new items.
     """
-    table_symbol = rom.symbols.get_symbol_data("Item Template Table")
-    if table_symbol is None:
-        raise TreasureWriterException("Item Template Table symbol doesn't exist.")
+    table_data = rom.get_region("Item Template Table")
 
     # Add the ID cards - Copy Hammond's ID card data as a base
     # Hammonds card data is at index 8 in the table
-    card_template_data = bytearray(rom.read(table_symbol.addr + (8 * _template_row_size), _template_row_size))
+    card_template = table_data.read_entry(8, _template_row_size)
     for card in IDCard:
-        encoded_item = itemtypes.get_encoded_item(card)
-        card_template_data[4:6] = encoded_item.to_bytes(2, byteorder="little")
-        template_idx = _ITEM_TEMPLATE_INDEXES[card]
-        addr = table_symbol.addr + (template_idx * _template_row_size)
-        rom.write(addr, bytes(card_template_data))
+        with table_data.edit_record(TemplateTableRecord, _ITEM_TEMPLATE_INDEXES[card]) as record:
+            _ = ctypes.memmove(ctypes.byref(record), card_template, ctypes.sizeof(TemplateTableRecord))
+            record.index = itemtypes.get_encoded_item(card)
 
     # Add battery entries
     # NOTE: Batteries do not have an existing sprite
     #       Use the extra life for now until I get tiles made
-    batt_template_data = bytearray(rom.read(table_symbol.addr + (6 * _template_row_size), _template_row_size))
-    for battery in Battery:
-        encoded_item = itemtypes.get_encoded_item(battery)
-        batt_template_data[4:6] = encoded_item.to_bytes(2, byteorder="little")
-        template_idx = _ITEM_TEMPLATE_INDEXES[battery]
-        addr = table_symbol.addr + (template_idx * _template_row_size)
-        rom.write(addr, bytes(batt_template_data))
+    batt_template = table_data.read_entry(6, _template_row_size)
+    for batt in Battery:
+        with table_data.edit_record(TemplateTableRecord, _ITEM_TEMPLATE_INDEXES[batt]) as record:
+            _ = ctypes.memmove(ctypes.byref(record), batt_template, ctypes.sizeof(TemplateTableRecord))
+            record.index = itemtypes.get_encoded_item(batt)
 
     # Modify the egg template entry
-    egg_template_data = bytearray(rom.read(table_symbol.addr + (5 * _template_row_size), _template_row_size))
-    encoded_item = itemtypes.get_encoded_item(Item.EGG)
-    egg_template_data[4:6] = encoded_item.to_bytes(2, byteorder="little")
-    addr = table_symbol.addr + (5 * _template_row_size)
-    rom.write(addr, bytes(egg_template_data))
+    with table_data.edit_record(TemplateTableRecord, 5) as record:
+        record.index = itemtypes.get_encoded_item(Item.EGG)
 
 
 def _relocate_item_template_table(rom: JPRom) -> None:
@@ -507,22 +534,26 @@ def _relocate_item_template_table(rom: JPRom) -> None:
     table_data.extend(bytes(16 * _template_row_size))
 
     # Allocate free space for the new table plus some new entry space
-    new_table_addr = rom.reserve(len(table_data), name="Item Template Table")
-    rom.write(new_table_addr, bytes(table_data))
+    new_table = rom.reserve(len(table_data), name="Item Template Table")
+    new_table.write(bytes(table_data))
 
     # Update ROM pointers to use the new table location
     # The only place that appears to read this table is the init routine.
     init_write_addrs = range(0x81B451, 0x81B478, 7)
     for idx, patch_addr in enumerate(init_write_addrs):
-        read_addr = rom.to_cpu_addr(new_table_addr) + (idx * 2)
+        read_addr = rom.to_cpu_addr(new_table.address) + (idx * 2)
         patch: Routine = [inst.LDA(read_addr, am.LNG_X)]
-        rom.write(rom.from_cpu_addr(patch_addr), assemble.assemble(patch))
+        rom.write_raw(rom.from_cpu_addr(patch_addr), assemble.assemble(patch))
 
 
 def apply_item_table_patch(rom: JPRom):
     """
     Apply the patch to modify/update the entity and template tables.
     """
+    # Register a symbol for the outdoor entity table
+    # 431 entries, 7 bytes each
+    _ = rom.symbols.register_symbol("Outdoor Entity Table", 0x00BA6F, 431 * 7)
+
     _relocate_item_template_table(rom)
     _add_new_item_templates(rom)
     _patch_outdoor_battery_and_id_pickup(rom)

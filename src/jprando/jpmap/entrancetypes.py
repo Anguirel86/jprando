@@ -263,54 +263,58 @@ class DoorData:
     # Map ID of the building connected to this door
     map_id: MapId
     # index into the building ID and coord tables in the ROM
-    building_table_idx: int
+    building_table_idxs: list[int]
     # Exit coords for this door
     coords: ExitCoords
 
 
 # Table mapping map IDs to their coordinate table index.
 # Skip alternate raptor nest maps (8 and 10)
+#
+# The missing entries 9 and 11 are for duplicate raptor nest entries.
+# They don't appear to be used, but including them keeps the two tables
+# properly aligned.
+#
+# Table index 0 is a null entry denoting the start of the table.
 COORD_IDX_TABLE: dict[MapId, int] = {
-    MapId.NORTH_UTILITY_SHED_ENTRY_LEVEL: 0,
-    MapId.RAPTOR_PEN_ENTRY_LEVEL: 1,
-    MapId.VISITOR_CENTER_ROOF_LEVEL: 2,
-    MapId.VISITOR_CENTER_ENTRY_LEVEL: 3,
-    MapId.BEACH_UTILITY_SHED_ENTRY_LEVEL: 4,
-    MapId.NUBLAR_UTILITY_SHED_ENTRY_LEVEL: 5,
-    MapId.SHIP_ENTRY_LEVEL: 6,
-    MapId.RAPTOR_NEST_NORTH_ENTRANCE: 7,
-    MapId.RAPTOR_NEST_EAST_ENTRANCE: 9,
-    MapId.SECRET_LEVEL: 11,
+    MapId.NORTH_UTILITY_SHED_ENTRY_LEVEL: 1,
+    MapId.RAPTOR_PEN_ENTRY_LEVEL: 2,
+    MapId.VISITOR_CENTER_ROOF_LEVEL: 3,
+    MapId.VISITOR_CENTER_ENTRY_LEVEL: 4,
+    MapId.BEACH_UTILITY_SHED_ENTRY_LEVEL: 5,
+    MapId.NUBLAR_UTILITY_SHED_ENTRY_LEVEL: 6,
+    MapId.SHIP_ENTRY_LEVEL: 7,
+    MapId.RAPTOR_NEST_NORTH_ENTRANCE: 8,
+    MapId.RAPTOR_NEST_EAST_ENTRANCE: 10,
+    MapId.SECRET_LEVEL: 12,
 }
 
 # Map overworld entrances to their ROM table data.
 #
-# NOTE: There are two missing entries near the end of this table. These
-#       are duplicate table entries for the raptor nest that don't appear
-#       to be used by the game.
+# Table index 0 is a null entry denoting the start of the table.
 ENTRANCE_DATA: dict[OWEntrance, DoorData] = {
     OWEntrance.NORTH_UTILITY_SHED_ENTRANCE: DoorData(
-        MapId.NORTH_UTILITY_SHED_ENTRY_LEVEL, 0, ExitCoords(0x0520, 0x01F0, 0x0800)
+        MapId.NORTH_UTILITY_SHED_ENTRY_LEVEL, [1], ExitCoords(0x0520, 0x01F0, 0x0800)
     ),
-    OWEntrance.RAPTOR_PEN_ENTRANCE: DoorData(MapId.RAPTOR_PEN_ENTRY_LEVEL, 1, ExitCoords(0x0A70, 0x02C0, 0x4000)),
+    OWEntrance.RAPTOR_PEN_ENTRANCE: DoorData(MapId.RAPTOR_PEN_ENTRY_LEVEL, [2], ExitCoords(0x0A70, 0x02C0, 0x4000)),
     OWEntrance.VISITOR_CENTER_ROOF_ENTRANCE: DoorData(
-        MapId.VISITOR_CENTER_ROOF_LEVEL, 2, ExitCoords(0x0670, 0x0530, 0x4000)
+        MapId.VISITOR_CENTER_ROOF_LEVEL, [3, 13], ExitCoords(0x0670, 0x0530, 0x4000)
     ),
     OWEntrance.VISITOR_CENTER_ENTRANCE: DoorData(
-        MapId.VISITOR_CENTER_ENTRY_LEVEL, 3, ExitCoords(0x0670, 0x05D0, 0x0800)
+        MapId.VISITOR_CENTER_ENTRY_LEVEL, [4, 14], ExitCoords(0x0670, 0x05D0, 0x0800)
     ),
     OWEntrance.BEACH_UTILITY_SHED_ENTRANCE: DoorData(
-        MapId.BEACH_UTILITY_SHED_ENTRY_LEVEL, 4, ExitCoords(0x0340, 0x0DF0, 0x0800)
+        MapId.BEACH_UTILITY_SHED_ENTRY_LEVEL, [5], ExitCoords(0x0340, 0x0DF0, 0x0800)
     ),
     OWEntrance.NUBLAR_UTILITY_SHED_ENTRANCE: DoorData(
-        MapId.NUBLAR_UTILITY_SHED_ENTRY_LEVEL, 5, ExitCoords(0x0820, 0x0DF0, 0x0800)
+        MapId.NUBLAR_UTILITY_SHED_ENTRY_LEVEL, [6], ExitCoords(0x0820, 0x0DF0, 0x0800)
     ),
-    OWEntrance.SHIP_ENTRANCE: DoorData(MapId.SHIP_ENTRY_LEVEL, 6, ExitCoords(0x0ED0, 0x0B70, 0x0800)),
+    OWEntrance.SHIP_ENTRANCE: DoorData(MapId.SHIP_ENTRY_LEVEL, [7], ExitCoords(0x0ED0, 0x0B70, 0x0800)),
     OWEntrance.RAPTOR_NEST_NORTH_ENTRANCE: DoorData(
-        MapId.RAPTOR_NEST_NORTH_ENTRANCE, 7, ExitCoords(0x0BB0, 0x0070, 0x0800)
+        MapId.RAPTOR_NEST_NORTH_ENTRANCE, [8, 9], ExitCoords(0x0BB0, 0x0070, 0x0800)
     ),
     OWEntrance.RAPTOR_NEST_EAST_ENTRANCE: DoorData(
-        MapId.RAPTOR_NEST_EAST_ENTRANCE, 9, ExitCoords(0x0F00, 0x05C0, 0x0800)
+        MapId.RAPTOR_NEST_EAST_ENTRANCE, [10, 11], ExitCoords(0x0F00, 0x05C0, 0x0800)
     ),
-    OWEntrance.SECRET_AREA_ENTRANCE: DoorData(MapId.SECRET_LEVEL, 11, ExitCoords(0x0B74, 0x0B00, 0x4000)),
+    OWEntrance.SECRET_AREA_ENTRANCE: DoorData(MapId.SECRET_LEVEL, [12], ExitCoords(0x0B74, 0x0B00, 0x4000)),
 }

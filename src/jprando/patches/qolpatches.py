@@ -26,7 +26,7 @@ def _patch_health_regen(rom: JPRom, qol_flags: QoLFlags) -> None:
     jump_rom_addr_ow = 0x32D3
     jump_rom_addr_inside = 0x7CCA
 
-    routine: Routine = [
+    patch: Routine = [
         inst.LDA(mem.DAMAGE_TAKEN_ADDR, am.LNG),
         inst.BEQ("health_regen_end"),  # Health is already full
         inst.CMP(health_regen_tick, am.IMM16),
@@ -50,25 +50,20 @@ def _patch_health_regen(rom: JPRom, qol_flags: QoLFlags) -> None:
     ]
 
     # Write the assembled function to the ROM
-    snippet = assemble.ASMSnippet(routine)
-    assembled_bytes = snippet.to_bytes()
-
-    patch_addr = rom.reserve(len(assembled_bytes))
-    cpu_addr = rom.to_cpu_addr(patch_addr)
-    rom.write(patch_addr, assembled_bytes)
+    assembled_patch = assemble.assemble(patch)
+    patch_writer = rom.reserve(len(assembled_patch), "QoL: Health Regen")
+    patch_writer.write(assembled_patch)
 
     # Patch the original routines to call the new function
-    jump_patch: Routine = [
-        inst.JSL(cpu_addr, am.LNG),
+    hook: Routine = [
+        inst.JSL(rom.to_cpu_addr(patch_writer.address), am.LNG),
     ]
-
-    jump_snippet = assemble.ASMSnippet(jump_patch)
+    assembled_hook = assemble.assemble(hook)
 
     # Overworld patch
-    rom.write_patch_with_padding(jump_rom_addr_ow, jump_rom_addr_ow + 11, jump_snippet.to_bytes())
-
+    rom.write_patch_with_padding(jump_rom_addr_ow, jump_rom_addr_ow + 11, assembled_hook)
     # Inside buildings
-    rom.write_patch_with_padding(jump_rom_addr_inside, jump_rom_addr_inside + 23, jump_snippet.to_bytes())
+    rom.write_patch_with_padding(jump_rom_addr_inside, jump_rom_addr_inside + 23, assembled_hook)
 
 
 def _patch_infinite_cattle_prod(rom: JPRom, qol_flags: QoLFlags) -> None:
@@ -76,8 +71,8 @@ def _patch_infinite_cattle_prod(rom: JPRom, qol_flags: QoLFlags) -> None:
         return
 
     nop3 = bytes([0xEA] * 3)
-    rom.write(0x327E, nop3)  # overworld
-    rom.write(0x10BCD6, nop3)  # inside buildings
+    rom.write_raw(0x327E, nop3)  # overworld
+    rom.write_raw(0x10BCD6, nop3)  # inside buildings
 
 
 def _patch_infinite_ammo(rom: JPRom, qol_flags: QoLFlags) -> None:
@@ -90,19 +85,19 @@ def _patch_infinite_ammo(rom: JPRom, qol_flags: QoLFlags) -> None:
     nop3 = bytes([0xEA] * 3)
 
     # primary weapon
-    rom.write(0x2F99, nop3)  # overworld
+    rom.write_raw(0x2F99, nop3)  # overworld
     # in buildings
-    rom.write(0x10AF2B, nop3)  # Tranq darts
-    rom.write(0x10AEA3, nop3)  # Shotgun
-    rom.write(0x10AFC1, nop3)  # Rockets
+    rom.write_raw(0x10AF2B, nop3)  # Tranq darts
+    rom.write_raw(0x10AEA3, nop3)  # Shotgun
+    rom.write_raw(0x10AFC1, nop3)  # Rockets
 
     # Secondary weapon
     # Overworld
-    rom.write(0x3053, nop3)  # Bolas
-    rom.write(0x3156, nop3)  # Gas canisters
+    rom.write_raw(0x3053, nop3)  # Bolas
+    rom.write_raw(0x3156, nop3)  # Gas canisters
     # in buildings
-    rom.write(0x10AB84, nop3)  # Bolas
-    rom.write(0x10A85E, nop3)  # Gas canisters
+    rom.write_raw(0x10AB84, nop3)  # Bolas
+    rom.write_raw(0x10A85E, nop3)  # Gas canisters
 
 
 def _patch_gates_open_together(rom: JPRom, qol_flags: QoLFlags) -> None:
@@ -114,9 +109,9 @@ def _patch_gates_open_together(rom: JPRom, qol_flags: QoLFlags) -> None:
 
     nop3 = bytes([0xEA] * 3)
     # NOP the LDA #$0000 in each routine that closes the gate
-    rom.write(0x132A80, nop3)  # Gate 1 routine
-    rom.write(0x132A93, nop3)  # Gate 2 routine
-    rom.write(0x132AA6, nop3)  # Gate 3 routine
+    rom.write_raw(0x132A80, nop3)  # Gate 1 routine
+    rom.write_raw(0x132A93, nop3)  # Gate 2 routine
+    rom.write_raw(0x132AA6, nop3)  # Gate 3 routine
 
 
 def _patch_life_counter(rom: JPRom, qol_flags: QoLFlags) -> None:
@@ -138,12 +133,13 @@ def _patch_life_counter(rom: JPRom, qol_flags: QoLFlags) -> None:
     """
     if qol_flags.infinite_lives:
         # Infinite lives is the simple case.
-        # We can just NOP out the DEC at 0x8180CD
-        nop3 = bytes([0xEA] * 3)
-        rom.write(rom.from_cpu_addr(0x8180CD), nop3)
+        # Swap out the DEC for a LDA 0x0001. This will always evaluate positive
+        # and force the non game-over path.
+        addr = rom.from_cpu_addr(0x8180CD)
+        rom.write_patch_with_padding(addr, addr + 3, assemble.assemble([inst.LDA(0x0001, am.IMM16)]))
     elif qol_flags.warp_home:
         # Warp home means we need a new subroutine to skip the death on a warp.
-        routine: Routine = [
+        patch: Routine = [
             # Put back the stuff we replaced to make room for the routine
             inst.LDA(0x0000, am.IMM16),
             inst.STA(mem.DAMAGE_TAKEN_ADDR, am.LNG),
@@ -168,14 +164,14 @@ def _patch_life_counter(rom: JPRom, qol_flags: QoLFlags) -> None:
         ]
 
         # Install the patch
-        assembled = assemble.assemble(routine)
-        addr = rom.reserve(len(assembled), name="Patch: Handle Warp Loading")
-        rom.write(addr, assembled)
+        assembled_patch = assemble.assemble(patch)
+        patch_writer = rom.reserve(len(assembled_patch), "Patch: Handle Warp Loading")
+        patch_writer.write(assembled_patch)
 
         # Overwrite the STZ and DEC (6 bytes) for our 4 byte JSL.
-        # Padd the extra 2 bytes with NOPs.
+        # Pad the extra 2 bytes with NOPs.
         hook_addr = rom.from_cpu_addr(0x8180CA)
-        hook: Routine = [inst.JSL(rom.to_cpu_addr(addr), am.LNG)]
+        hook: Routine = [inst.JSL(rom.to_cpu_addr(patch_writer.address), am.LNG)]
         rom.write_patch_with_padding(hook_addr, hook_addr + 6, assemble.assemble(hook))
 
 
@@ -261,11 +257,11 @@ def _patch_start_sel_warp(rom: JPRom, qol_flags: QoLFlags) -> None:
     ]
 
     indoor_warp_assembled = assemble.assemble(indoor_warp)
-    addr = rom.reserve(len(indoor_warp_assembled), name="Patch: Start-Sel Warp - Indoor")
-    rom.write(addr, indoor_warp_assembled)
+    patch_writer = rom.reserve(len(indoor_warp_assembled), name="Patch: Start-Sel Warp - Indoor")
+    patch_writer.write(indoor_warp_assembled)
 
     indoor_hook_addr = rom.from_cpu_addr(0x80FC98)
-    indoor_hook: Routine = [inst.JMP(rom.to_cpu_addr(addr), am.LNG)]
+    indoor_hook: Routine = [inst.JMP(rom.to_cpu_addr(patch_writer.address), am.LNG)]
     rom.write_patch_with_padding(indoor_hook_addr, indoor_hook_addr + 10, assemble.assemble(indoor_hook))
 
     # Check the current raw state of the controller to see if start is pressed
@@ -314,12 +310,12 @@ def _patch_start_sel_warp(rom: JPRom, qol_flags: QoLFlags) -> None:
     ]
 
     ow_warp_assembled = assemble.assemble(ow_warp)
-    addr = rom.reserve(len(ow_warp_assembled), name="Patch: Start-Sel Warp - Overworld")
-    rom.write(addr, ow_warp_assembled)
+    patch_writer = rom.reserve(len(ow_warp_assembled), name="Patch: Start-Sel Warp - Overworld")
+    patch_writer.write(ow_warp_assembled)
 
     ow_hook_addr = rom.from_cpu_addr(0x81844D)
     ow_hook: Routine = [
-        inst.JMP(rom.to_cpu_addr(addr), am.LNG),
+        inst.JMP(rom.to_cpu_addr(patch_writer.address), am.LNG),
     ]
     rom.write_patch_with_padding(ow_hook_addr, ow_hook_addr + 8, assemble.assemble(ow_hook))
 

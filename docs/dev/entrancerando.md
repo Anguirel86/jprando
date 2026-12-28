@@ -39,23 +39,23 @@ Entrance randomization and item placement validation rely on a breadth-first gra
 
 * **`OWEntrance`:** Enumerates the 10 overworld building entrances eligible for shuffling.
 * **`MapId`:** Maps all 24 engine maps (`0x00` Overworld through `0x17` Ship Sublevel 4).
-* **`ENTRANCE_DATA` & `COORD_IDX_TABLE`:** Pairs each `OWEntrance` with its vanilla `MapId`, ROM `building_table_idx`, and overworld `ExitCoords` (`X`, `Y`, and elevation `Z`, where `0x0800` is ground level and `0x4000` is elevated terrain).
+* **`ENTRANCE_DATA` & `COORD_IDX_TABLE`:** Pairs each `OWEntrance` with its vanilla `MapId`, ROM `building_table_idxs`, and overworld `ExitCoords` (`X`, `Y`, and elevation `Z`, where `0x0800` is ground level and `0x4000` is elevated terrain).
 
-| Overworld Entrance (`OWEntrance`) | Vanilla Interior (`MapId`) | Table Index | Exit Coords `(X, Y, Z)` |
+| Overworld Entrance (`OWEntrance`) | Vanilla Interior (`MapId`) | Table Indexes | Exit Coords `(X, Y, Z)` |
 | :--- | :--- | :---: | :---: |
-| **North Utility Shed Entrance** | `NORTH_UTILITY_SHED_ENTRY_LEVEL` (`0x01`) | `0` | `(0x0520, 0x01F0, 0x0800)` |
-| **Raptor Pen Entrance** | `RAPTOR_PEN_ENTRY_LEVEL` (`0x02`) | `1` | `(0x0A70, 0x02C0, 0x4000)` |
-| **Visitor Center Roof Entrance** | `VISITOR_CENTER_ROOF_LEVEL` (`0x03`) | `2` | `(0x0670, 0x0530, 0x4000)` |
-| **Visitor Center Entrance** | `VISITOR_CENTER_ENTRY_LEVEL` (`0x04`) | `3` | `(0x0670, 0x05D0, 0x0800)` |
-| **Beach Utility Shed Entrance** | `BEACH_UTILITY_SHED_ENTRY_LEVEL` (`0x05`) | `4` | `(0x0340, 0x0DF0, 0x0800)` |
-| **Nublar Utility Shed Entrance** | `NUBLAR_UTILITY_SHED_ENTRY_LEVEL` (`0x06`) | `5` | `(0x0820, 0x0DF0, 0x0800)` |
-| **Ship Entrance** | `SHIP_ENTRY_LEVEL` (`0x07`) | `6` | `(0x0ED0, 0x0B70, 0x0800)` |
-| **Raptor Nest North Entrance** | `RAPTOR_NEST_NORTH_ENTRANCE` (`0x08`) | `7` | `(0x0BB0, 0x0070, 0x0800)` |
-| **Raptor Nest East Entrance** | `RAPTOR_NEST_EAST_ENTRANCE` (`0x09`) | `9` | `(0x0F00, 0x05C0, 0x0800)` |
-| **Secret Area Entrance** | `SECRET_LEVEL` (`0x0A`) | `11` | `(0x0B74, 0x0B00, 0x4000)` |
+| **North Utility Shed Entrance** | `NORTH_UTILITY_SHED_ENTRY_LEVEL` (`0x01`) | `1` | `(0x0520, 0x01F0, 0x0800)` |
+| **Raptor Pen Entrance** | `RAPTOR_PEN_ENTRY_LEVEL` (`0x02`) | `2` | `(0x0A70, 0x02C0, 0x4000)` |
+| **Visitor Center Roof Entrance** | `VISITOR_CENTER_ROOF_LEVEL` (`0x03`) | `3, 13` | `(0x0670, 0x0530, 0x4000)` |
+| **Visitor Center Entrance** | `VISITOR_CENTER_ENTRY_LEVEL` (`0x04`) | `4, 14` | `(0x0670, 0x05D0, 0x0800)` |
+| **Beach Utility Shed Entrance** | `BEACH_UTILITY_SHED_ENTRY_LEVEL` (`0x05`) | `5` | `(0x0340, 0x0DF0, 0x0800)` |
+| **Nublar Utility Shed Entrance** | `NUBLAR_UTILITY_SHED_ENTRY_LEVEL` (`0x06`) | `6` | `(0x0820, 0x0DF0, 0x0800)` |
+| **Ship Entrance** | `SHIP_ENTRY_LEVEL` (`0x07`) | `7` | `(0x0ED0, 0x0B70, 0x0800)` |
+| **Raptor Nest North Entrance** | `RAPTOR_NEST_NORTH_ENTRANCE` (`0x08`) | `8, 9` | `(0x0BB0, 0x0070, 0x0800)` |
+| **Raptor Nest East Entrance** | `RAPTOR_NEST_EAST_ENTRANCE` (`0x09`) | `10, 11` | `(0x0F00, 0x05C0, 0x0800)` |
+| **Secret Area Entrance** | `SECRET_LEVEL` (`0x0A`) | `12` | `(0x0B74, 0x0B00, 0x4000)` |
 
 > [!NOTE]
-> Indices `8` and `10` in the ROM's building and coordinate tables are unused duplicate Raptor Nest entries left in the vanilla ROM and are intentionally skipped by `COORD_IDX_TABLE` and `ENTRANCE_DATA`.
+> Some entrances have multiple table entries.  This occurs if they straddle a map chunk boundary.
 
 ## ROM Patching (`entrancewriter.py`)
 
@@ -63,15 +63,15 @@ In vanilla *Jurassic Park*, transitions between the overworld and indoor buildin
 
 | Table | ROM Address | Entry Size | Layout & Purpose |
 | :--- | :---: | :---: | :--- |
-| **Building Map ID Table** | `0x8907` | 4 bytes | Indexed by `building_table_idx`. The upper 2 bytes (`+2`, little-endian) store the destination indoor **Map ID** loaded when entering the building door. |
-| **Overworld Exit Coordinate Table** | `0x8947` | 8 bytes | Indexed by `COORD_IDX_TABLE[map_id]`. Stores the overworld **X** (`+0`), **Y** (`+2`), and **Z / elevation** (`+4`) coordinates (each 16-bit little-endian) where the player spawns when exiting that indoor map. |
+| **Building Map ID Table** | `0x8903` | 4 bytes | Indexed by `building_table_idxs`. The upper 2 bytes (`+2`, little-endian) store the destination indoor **Map ID** loaded when entering the building door. |
+| **Overworld Exit Coordinate Table** | `0x893F` | 8 bytes | Indexed by `COORD_IDX_TABLE[map_id]`. Stores the overworld **X** (`+0`), **Y** (`+2`), and **Z / elevation** (`+4`) coordinates (each 16-bit little-endian) where the player spawns when exiting that indoor map. |
 
 ### Patching Flow
 
 When `apply_entrance_rando()` runs, it collects all `ConnectorType.BUILDING` exits across the five overworld regions and updates both tables for each shuffled connection:
 
-1. **Redirect Building Entry:** Looks up the overworld entrance's `building_table_idx` from `ENTRANCE_DATA` and overwrites bytes `+2..+3` of its entry in the **Building Map ID Table** (`0x8907`) with the target interior node's `map_id`.
-2. **Pair Overworld Exit Coordinates:** Looks up `coord_idx` for that target `map_id` via `COORD_IDX_TABLE` and writes the overworld entrance's `(X, Y, Z)` coordinates into the **Overworld Exit Coordinate Table** (`0x8947`), ensuring that exiting the interior drops the player back outside the paired overworld door.
+1. **Redirect Building Entry:** Looks up the overworld entrance's `building_table_idxs` from `ENTRANCE_DATA` and overwrites bytes `+2..+3` of its entry in the **Building Map ID Table** (`0x8903`) with the target interior node's `map_id`.
+2. **Pair Overworld Exit Coordinates:** Looks up `coord_idx` for that target `map_id` via `COORD_IDX_TABLE` and writes the overworld entrance's `(X, Y, Z)` coordinates into the **Overworld Exit Coordinate Table** (`0x893F`), ensuring that exiting the interior drops the player back outside the paired overworld door.
 
 ## Future Work
 

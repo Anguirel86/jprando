@@ -19,7 +19,7 @@ class SymbolType(Enum):
     TILEMAP = auto()
 
 
-@dataclass
+@dataclass(frozen=True)
 class SymbolMetadata:
     """
     Dataclass to hold metadata for a patch.
@@ -45,7 +45,7 @@ class SymbolRegistry:
     def __init__(self):
         self.symbols: dict[str, SymbolMetadata] = {}
 
-    def register_symbol(self, name: str, addr: int, size: int) -> None:
+    def register_symbol(self, name: str, addr: int, size: int) -> SymbolMetadata:
         """
         Register a new symbol.
 
@@ -59,7 +59,9 @@ class SymbolRegistry:
         if name in self.symbols:
             raise SymbolException(f"Symbol {name} already exists")
 
-        self.symbols[name] = SymbolMetadata(name, addr, size, SymbolType.PATCH)
+        symbol = SymbolMetadata(name, addr, size, SymbolType.PATCH)
+        self.symbols[name] = symbol
+        return symbol
 
     def get_symbol_data(self, name: str) -> SymbolMetadata | None:
         """
