@@ -119,7 +119,7 @@ class JPRegion(StrEnum):
     # Need Nedry's card to get to the computer room (reboot park systems)
     # Need Nedry's and Wu's cards to get to the lab (security level 1)
     VISITOR_CENTER_F2 = "Visitor Center Floor 2 Incubator Room"
-    VISITOR_CENTER_F2_MAIN_COMPUTER = "Visitor Center Floor 2 Main Computer Room"
+    VISITOR_CENTER_F2_COMPUTER_ROOM = "Visitor Center Floor 2 Computer Room"
     VISITOR_CENTER_F2_LAB = "Visitor Center Floor 2 Laboratory"
     VISITOR_CENTER_F3 = "Visitor Center Roof Level"
 
@@ -161,7 +161,6 @@ class JPRegion(StrEnum):
     # requires Ray Arnold's ID card.
     # The elevator room also requires the ship battery
     SHIP_B2 = "Ship Sublevel 2"
-    SHIP_B2_COMPUTER = "Ship Sublevel 2 Computer"
     SHIP_B2_BACK = "Ship Sublevel 2 Back"
     SHIP_B2_ELEVATOR_ROOM = "Ship Sublevel 2 Elevator Room"
 
@@ -186,6 +185,24 @@ class JPRegion(StrEnum):
     # but you need to have collected the nerve gas and cleared
     # the ship before you can deploy it.
     RAPTOR_NEST_NERVE_GAS = "Raptor Nest Nerve Gas"
+
+    ### Computer Terminals
+    # Main computer - Reboot park systems, activate motion sensors
+    TERMINAL_VISITOR_CENTER_F2_MAIN = "Visitor Center F2 Main Terminal"
+    # In the lab behind Dr. Wu's card - Security level 1
+    TERMINAL_VISITOR_CENTER_F2_LAB = "Visitor Center F2 Lab Terminal"
+    # Raptor Pen - Contact ship
+    TERMINAL_RAPTOR_PEN_F1 = "Raptor Pen F1 Terminal"
+    # Ship B2 - Security Level 2
+    TERMINAL_SHIP_B2 = "Ship B2 Terminal"
+    # Ship B3 - Contact Mainland
+    TERMINAL_SHIP_B3 = "Ship B3 Terminal"
+    # Other terminals (no story function)
+    TERMINAL_NUBLAR_SHED_F1 = "Nublar Utility Shed F1 Terminal"
+    TERMINAL_BEACH_SHED_F1 = "Beach Utility Shed F1 Terminal"
+    TERMINAL_RAPTOR_PEN_F3 = "Raptor Pen F3 Terminal"
+    TERMINAL_NORTH_SHED_F1 = "North Utility Shed F1 Terminal"
+    TERMINAL_SHIP_F1 = "Ship F1 Terminal"
 
 
 class MapId(IntEnum):

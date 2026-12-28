@@ -29,6 +29,7 @@ class OutdoorEntityRecord(ctypes.LittleEndianStructure):
         ("elevation", ctypes.c_uint8),
     ]
 
+
 @final
 class TemplateTableRecord(ctypes.LittleEndianStructure):
     field1: int = 0

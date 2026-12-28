@@ -3,7 +3,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
-from typing import TypeAlias, override
+from typing import override
 
 from jprando.items.itemtypes import Battery, IDCard, Item, Treasure
 from jprando.jpmap.entrancetypes import (
@@ -14,17 +14,14 @@ from jprando.jpmap.entrancetypes import (
     OWEntrance,
 )
 
-# Using TypeAlias rather than type for python 3.11 backward compatibility.
-# Archipelago apworlds are supposed to support back to 3.11 currently.
-# TODO: Update to type one min version support is 3.12+
-Reward: TypeAlias = Event | Treasure | None  # noqa: UP040
-Events: TypeAlias = list[Event] | None  # noqa: UP040
-Rules: TypeAlias = list[list[Reward]] | None  # noqa: UP040
-Rewards: TypeAlias = Sequence[Reward] | None  # noqa: UP040
-Connectors: TypeAlias = list["Connector"]  # noqa: UP040
-MapNodes: TypeAlias = dict[JPRegion, "MapNode"]  # noqa: UP040
-Locations: TypeAlias = list[Location] | None  # noqa: UP040
-TreasureMap: TypeAlias = dict[Location, Treasure]  # noqa: UP040
+type Reward = Event | Treasure | None
+type Events = list[Event] | None
+type Rules = list[list[Reward]] | None
+type Rewards = Sequence[Reward] | None
+type Connectors = list["Connector"]
+type MapNodes = dict[JPRegion, "MapNode"]
+type Locations = list[Location] | None
+type TreasureMap = dict[Location, Treasure]
 
 _NULL_ACCESS_RULE = None
 _REVERSIBLE = True
@@ -66,6 +63,9 @@ class ConnectorType(StrEnum):
     ELEVATOR:
         Used for elevator type connectors in buildings
 
+    TERMINAL:
+        Represents a computer terminal that a player can interact with
+
     STATIC:
         Static region connector that never gets shuffled
         Could be something like a dark room requiring a battery or
@@ -75,6 +75,7 @@ class ConnectorType(StrEnum):
 
     BUILDING = auto()
     ELEVATOR = auto()
+    TERMINAL = auto()
     STATIC = auto()
 
 
@@ -175,6 +176,7 @@ def _get_default_map_nodes() -> MapNodes:
             False,
             MapId.NUBLAR_UTILITY_SHED_ENTRY_LEVEL,
         ),
+        JPRegion.TERMINAL_NUBLAR_SHED_F1: MapNode(JPRegion.TERMINAL_NUBLAR_SHED_F1, None, None),
         JPRegion.NUBLAR_UTILITY_SHED_B1: MapNode(JPRegion.NUBLAR_UTILITY_SHED_B1, None, None),
         JPRegion.NUBLAR_UTILITY_SHED_B1_LOCKED_ROOM: MapNode(
             JPRegion.NUBLAR_UTILITY_SHED_B1_LOCKED_ROOM, None, [Location.DONALD_GENNARO_ID_CARD]
@@ -188,6 +190,7 @@ def _get_default_map_nodes() -> MapNodes:
             False,
             MapId.BEACH_UTILITY_SHED_ENTRY_LEVEL,
         ),
+        JPRegion.TERMINAL_BEACH_SHED_F1: MapNode(JPRegion.TERMINAL_BEACH_SHED_F1, None, None),
         #   - Elevator locked by Gennaro's ID card
         JPRegion.BEACH_UTILITY_SHED_B1: MapNode(
             JPRegion.BEACH_UTILITY_SHED_B1, None, [Location.BEACH_UTILITY_SHED_BATTERY]
@@ -212,10 +215,14 @@ def _get_default_map_nodes() -> MapNodes:
         #   - Main computer area needs Nedry's ID card
         #   - Lab needs Nedry's card and Dr. Wu's card
         JPRegion.VISITOR_CENTER_F2: MapNode(JPRegion.VISITOR_CENTER_F2, None, None),
-        JPRegion.VISITOR_CENTER_F2_MAIN_COMPUTER: MapNode(
-            JPRegion.VISITOR_CENTER_F2_MAIN_COMPUTER, [Event.REBOOT_PARK_SYSTEMS, Event.ACTIVATE_MOTION_SENSORS], None
+        JPRegion.VISITOR_CENTER_F2_COMPUTER_ROOM: MapNode(JPRegion.VISITOR_CENTER_F2_COMPUTER_ROOM, None, None),
+        JPRegion.TERMINAL_VISITOR_CENTER_F2_MAIN: MapNode(
+            JPRegion.TERMINAL_VISITOR_CENTER_F2_MAIN, [Event.REBOOT_PARK_SYSTEMS, Event.ACTIVATE_MOTION_SENSORS], None
         ),
-        JPRegion.VISITOR_CENTER_F2_LAB: MapNode(JPRegion.VISITOR_CENTER_F2_LAB, [Event.SECURITY_LEVEL_1], None),
+        JPRegion.VISITOR_CENTER_F2_LAB: MapNode(JPRegion.VISITOR_CENTER_F2_LAB, None, None),
+        JPRegion.TERMINAL_VISITOR_CENTER_F2_LAB: MapNode(
+            JPRegion.TERMINAL_VISITOR_CENTER_F2_LAB, [Event.SECURITY_LEVEL_1], None
+        ),
         # Visitor Center Floor 3
         #   - Always available, leads to roof
         JPRegion.VISITOR_CENTER_F3: MapNode(
@@ -234,6 +241,7 @@ def _get_default_map_nodes() -> MapNodes:
         # Raptor Pen Entry Level (Floor 3)
         #   - Entry level is always available
         JPRegion.RAPTOR_PEN_ENTRY: MapNode(JPRegion.RAPTOR_PEN_ENTRY, None, None, False, MapId.RAPTOR_PEN_ENTRY_LEVEL),
+        JPRegion.TERMINAL_RAPTOR_PEN_F3: MapNode(JPRegion.TERMINAL_RAPTOR_PEN_F3, None, None),
         # Raptor Pen Floor 2
         #   - Always available
         JPRegion.RAPTOR_PEN_F2: MapNode(JPRegion.RAPTOR_PEN_F2, None, None),
@@ -245,7 +253,8 @@ def _get_default_map_nodes() -> MapNodes:
         #   - Always available
         JPRegion.RAPTOR_PEN_F1: MapNode(JPRegion.RAPTOR_PEN_F1, None, [Location.RAPTOR_PEN_BATTERY]),
         #   - Need security level 1 (computer here can contact the ship)
-        JPRegion.RAPTOR_PEN_F1_COMMS_ROOM: MapNode(JPRegion.RAPTOR_PEN_F1_COMMS_ROOM, [Event.CONTACT_SHIP], None),
+        JPRegion.RAPTOR_PEN_F1_COMMS_ROOM: MapNode(JPRegion.RAPTOR_PEN_F1_COMMS_ROOM, None, None),
+        JPRegion.TERMINAL_RAPTOR_PEN_F1: MapNode(JPRegion.TERMINAL_RAPTOR_PEN_F1, [Event.CONTACT_SHIP], None),
         #   - Need raptor pen battery for the elevator in this room
         JPRegion.RAPTOR_PEN_F1_DARK_ELEVATOR: MapNode(JPRegion.RAPTOR_PEN_F1_DARK_ELEVATOR, None, None),
         # Raptor Pen B1
@@ -279,6 +288,7 @@ def _get_default_map_nodes() -> MapNodes:
         # Ship
         #   - Main level is always open
         JPRegion.SHIP_ENTRY: MapNode(JPRegion.SHIP_ENTRY, None, [Location.SHIP_BATTERY], False, MapId.SHIP_ENTRY_LEVEL),
+        JPRegion.TERMINAL_SHIP_F1: MapNode(JPRegion.TERMINAL_SHIP_F1, None, None),
         # Ship Sublevel 1
         #   - Main area is always open
         #   - Dark room requires the ship battery
@@ -291,7 +301,7 @@ def _get_default_map_nodes() -> MapNodes:
         #   - The elevetor dark room also requires the ship battery
         #   - Using the elevator also requires security level 2
         JPRegion.SHIP_B2: MapNode(JPRegion.SHIP_B2, None, None),
-        JPRegion.SHIP_B2_COMPUTER: MapNode(JPRegion.SHIP_B2_COMPUTER, [Event.SECURITY_LEVEL_2], None),
+        JPRegion.TERMINAL_SHIP_B2: MapNode(JPRegion.TERMINAL_SHIP_B2, [Event.SECURITY_LEVEL_2], None),
         JPRegion.SHIP_B2_BACK: MapNode(JPRegion.SHIP_B2_BACK, None, None),
         JPRegion.SHIP_B2_ELEVATOR_ROOM: MapNode(JPRegion.SHIP_B2_ELEVATOR_ROOM, None, None),
         # Ship Sublevel 3
@@ -300,7 +310,8 @@ def _get_default_map_nodes() -> MapNodes:
         #   - The comms room requires the battery and the computer will not
         #     be available until the raptor nest is destroyed.
         JPRegion.SHIP_B3: MapNode(JPRegion.SHIP_B3, None, [Location.ELLIE_SATLER_ID_CARD]),
-        JPRegion.SHIP_B3_COMMS_ROOM: MapNode(JPRegion.SHIP_B3_COMMS_ROOM, [Event.CONTACT_MAINLAND], None),
+        JPRegion.SHIP_B3_COMMS_ROOM: MapNode(JPRegion.SHIP_B3_COMMS_ROOM, None, None),
+        JPRegion.TERMINAL_SHIP_B3: MapNode(JPRegion.TERMINAL_SHIP_B3, [Event.CONTACT_MAINLAND], None),
         # Ship Sublevel 4
         #   - Ship's cargo hold
         #   - There is a dark room in the back that requires the ship battery
@@ -321,6 +332,7 @@ def _get_default_map_nodes() -> MapNodes:
             False,
             MapId.NORTH_UTILITY_SHED_ENTRY_LEVEL,
         ),
+        JPRegion.TERMINAL_NORTH_SHED_F1: MapNode(JPRegion.TERMINAL_NORTH_SHED_F1, None, None),
         JPRegion.NORTH_UTILITY_SHED_B1: MapNode(JPRegion.NORTH_UTILITY_SHED_B1, None, None),
         JPRegion.NORTH_UTILITY_SHED_NERVE_GAS: MapNode(
             JPRegion.NORTH_UTILITY_SHED_NERVE_GAS, [Event.COLLECT_NERVE_GAS], None
@@ -456,6 +468,14 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             _NULL_ACCESS_RULE,
         ),
         Connector(
+            "Nublar Utility Shed F1 Terminal",
+            ConnectorType.TERMINAL,
+            nodes[JPRegion.NUBLAR_UTILITY_SHED_ENTRY],
+            nodes[JPRegion.TERMINAL_NUBLAR_SHED_F1],
+            _REVERSIBLE,
+            [[Event.REBOOT_PARK_SYSTEMS]],
+        ),
+        Connector(
             "Nublar Utility Shed B1 Locked Door",
             ConnectorType.STATIC,
             nodes[JPRegion.NUBLAR_UTILITY_SHED_B1],
@@ -475,6 +495,14 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             [[IDCard.DONALD_GENNARO]],
         ),
         Connector(
+            "Beach Utility Shed F1 Terminal",
+            ConnectorType.TERMINAL,
+            nodes[JPRegion.BEACH_UTILITY_SHED_ENTRY],
+            nodes[JPRegion.TERMINAL_BEACH_SHED_F1],
+            _REVERSIBLE,
+            [[Event.REBOOT_PARK_SYSTEMS]],
+        ),
+        Connector(
             "Beach Utility Shed B1 Dark Room",
             ConnectorType.STATIC,
             nodes[JPRegion.BEACH_UTILITY_SHED_B1],
@@ -492,6 +520,14 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             nodes[JPRegion.NORTH_UTILITY_SHED_B1],
             _REVERSIBLE,
             _NULL_ACCESS_RULE,
+        ),
+        Connector(
+            "North Utility Shed F1 Terminal",
+            ConnectorType.TERMINAL,
+            nodes[JPRegion.NORTH_UTILITY_SHED_ENTRY],
+            nodes[JPRegion.TERMINAL_NORTH_SHED_F1],
+            _REVERSIBLE,
+            [[Event.REBOOT_PARK_SYSTEMS]],
         ),
         Connector(
             "North Utility Shed Nerve Gas Storage",
@@ -559,17 +595,33 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             "Visitor Center F2 Computer Room",
             ConnectorType.STATIC,
             nodes[JPRegion.VISITOR_CENTER_F2],
-            nodes[JPRegion.VISITOR_CENTER_F2_MAIN_COMPUTER],
+            nodes[JPRegion.VISITOR_CENTER_F2_COMPUTER_ROOM],
             _REVERSIBLE,
             [[IDCard.DENNIS_NEDRY]],
         ),
         Connector(
+            "Visitor Center F2 Main Computer Terminal",
+            ConnectorType.TERMINAL,
+            nodes[JPRegion.VISITOR_CENTER_F2_COMPUTER_ROOM],
+            nodes[JPRegion.TERMINAL_VISITOR_CENTER_F2_MAIN],
+            _REVERSIBLE,
+            [[Event.TURN_ON_GENERATOR]],
+        ),
+        Connector(
             "Visitor Center F2 Lab",
             ConnectorType.STATIC,
-            nodes[JPRegion.VISITOR_CENTER_F2_MAIN_COMPUTER],
+            nodes[JPRegion.VISITOR_CENTER_F2_COMPUTER_ROOM],
             nodes[JPRegion.VISITOR_CENTER_F2_LAB],
             _REVERSIBLE,
             [[IDCard.HENRY_WU]],
+        ),
+        Connector(
+            "Visitor Center F2 Lab Computer Terminal",
+            ConnectorType.TERMINAL,
+            nodes[JPRegion.VISITOR_CENTER_F2_LAB],
+            nodes[JPRegion.TERMINAL_VISITOR_CENTER_F2_LAB],
+            _REVERSIBLE,
+            [[Event.REBOOT_PARK_SYSTEMS]],
         ),
         # Floor 3
         Connector(
@@ -605,6 +657,14 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             _REVERSIBLE,
             _NULL_ACCESS_RULE,
         ),
+        Connector(
+            "Raptor Pen F3 Computer Terminal",
+            ConnectorType.TERMINAL,
+            nodes[JPRegion.RAPTOR_PEN_ENTRY],
+            nodes[JPRegion.TERMINAL_RAPTOR_PEN_F3],
+            _REVERSIBLE,
+            [[Event.REBOOT_PARK_SYSTEMS]],
+        ),
         # Floor 2
         Connector(
             "Raptor Pen F2 Dark Room",
@@ -630,6 +690,14 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             nodes[JPRegion.RAPTOR_PEN_F1_COMMS_ROOM],
             _REVERSIBLE,
             [[Event.SECURITY_LEVEL_1]],
+        ),
+        Connector(
+            "Raptor Pen F1 Computer Terminal",
+            ConnectorType.TERMINAL,
+            nodes[JPRegion.RAPTOR_PEN_F1_COMMS_ROOM],
+            nodes[JPRegion.TERMINAL_RAPTOR_PEN_F1],
+            _REVERSIBLE,
+            [[Event.REBOOT_PARK_SYSTEMS, Event.BLOCK_RAPTOR_PEN_DOOR]],
         ),
         Connector(
             "Raptor Pen F1 Dark Elevator Room",
@@ -695,6 +763,14 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             _REVERSIBLE,
             _NULL_ACCESS_RULE,
         ),
+        Connector(
+            "Ship F1 Computer Terminal",
+            ConnectorType.TERMINAL,
+            nodes[JPRegion.SHIP_ENTRY],
+            nodes[JPRegion.TERMINAL_SHIP_F1],
+            _REVERSIBLE,
+            [[Event.REBOOT_PARK_SYSTEMS]],
+        ),
         # Sublevel 1
         Connector(
             "Ship B1 Elevator",
@@ -714,12 +790,12 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
         ),
         # Sublevel 2
         Connector(
-            "Ship B2 Computer",
-            ConnectorType.STATIC,
+            "Ship B2 Terminal",
+            ConnectorType.TERMINAL,
             nodes[JPRegion.SHIP_B2],
-            nodes[JPRegion.SHIP_B2_COMPUTER],
+            nodes[JPRegion.TERMINAL_SHIP_B2],
             _REVERSIBLE,
-            [[Event.SECURITY_LEVEL_1]],
+            [[Event.REBOOT_PARK_SYSTEMS, Event.SECURITY_LEVEL_1]],
         ),
         Connector(
             "Ship B2 Back",
@@ -752,7 +828,15 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             nodes[JPRegion.SHIP_B3],
             nodes[JPRegion.SHIP_B3_COMMS_ROOM],
             _REVERSIBLE,
-            [[Battery.SHIP, Event.DESTROY_RAPTOR_NEST]],
+            [[Battery.SHIP]],
+        ),
+        Connector(
+            "Ship B3 Terminal",
+            ConnectorType.TERMINAL,
+            nodes[JPRegion.SHIP_B3_COMMS_ROOM],
+            nodes[JPRegion.TERMINAL_SHIP_B3],
+            _REVERSIBLE,
+            [[Event.REBOOT_PARK_SYSTEMS, Event.DESTROY_RAPTOR_NEST]],
         ),
         Connector(
             "Ship B3 Elevator",
@@ -1019,7 +1103,6 @@ def shuffle_map(map_data: MapData, rng: random.Random, max_attempts: int = 100) 
     # Assume access to all items for shuffling
     inventory: Rewards = list(Battery)
     inventory.extend(list(IDCard))
-    inventory.extend(list(Item))
 
     valid = False
     attempts = 0
