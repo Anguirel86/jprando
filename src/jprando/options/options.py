@@ -385,34 +385,3 @@ def parse_cli_args(argv: list[str] | None = None) -> tuple[CLIArgs, JPFlags]:
     flags = JPFlags()
     cli_args = to_flag_data(namespace, flags)
     return cli_args, flags
-
-
-def create_default_settings_file(output_path: str | Path = "./settings.toml") -> None:
-    """
-    Helper utility to generate a default toml settings file from the rando options.
-    """
-    buffer = io.StringIO()
-
-    for spec in iter_option_fields(JPFlags()):
-        _ = buffer.write(f"# {spec.help_text}\n")
-        if spec.kind == "int":
-            _ = buffer.write(f"{spec.name} = {spec.default}\n\n")
-        elif spec.kind == "bool" and isinstance(spec.default, bool):
-            _ = buffer.write(f"{spec.name} = {str(spec.default).lower()}\n\n")
-        elif spec.kind == "enum" and isinstance(spec.default, Enum):
-            _ = buffer.write(f'{spec.name} = "{spec.default.name.lower()}"\n\n')
-
-    with open(output_path, "w", encoding="utf-8") as file:
-        _ = file.write(buffer.getvalue())
-
-
-def main() -> None:
-    """
-    Small helper main.  Eventually this could move into a tool or utility
-    outside of this file.
-    """
-    create_default_settings_file()
-
-
-if __name__ == "__main__":
-    main()

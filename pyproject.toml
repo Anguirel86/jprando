@@ -33,8 +33,6 @@ dev = [
 [project.scripts]
 # Main entry script
 jprando = "jprando.__main__:main"
-# Generate a template settings.toml file
-jprando-gen-toml = "jprando.options.options:main"
 
 [tool.ruff]
 line-length = 120
