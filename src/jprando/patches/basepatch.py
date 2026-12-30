@@ -36,8 +36,7 @@ def _patch_item_delivery(rom: JPRom):
     spit_trap_id = 0x40
     shock_trap_id = 0x41
     trap_routine: Routine = [
-        # Accumulator holds the item (trap) ID
-        inst.LDA(mem.ITEM_RCV_ADDR, am.LNG),
+        inst.PLA(),
         inst.REP(0x20),  # 16 bit mode
         inst.CMP(spit_trap_id, am.IMM16),
         inst.BNE("shock_trap"),
@@ -68,6 +67,7 @@ def _patch_item_delivery(rom: JPRom):
 
     # Egg handling routine
     egg_routine: Routine = [
+        inst.PLA(),
         inst.REP(0x20),
         # Decrement the eggs-remaining counter
         inst.LDA(mem.EGG_CNT_ADDR, am.LNG),
@@ -90,6 +90,7 @@ def _patch_item_delivery(rom: JPRom):
     egg_writer = rom.reserve(len(egg_routine_assembled), "Item Delivery - Eggs")
 
     nerve_gas_routine: Routine = [
+        inst.PLA(),
         inst.REP(0x20),
         inst.LDA(mem.NERVE_GAS_FLAG_ADDR, am.LNG),
         inst.ORA(mem.HAS_NERVE_GAS, am.IMM16),
@@ -104,7 +105,7 @@ def _patch_item_delivery(rom: JPRom):
     # Item ID from AP will be in A.
     id_card_routine: Routine = [
         # Isolate the card index
-        inst.LDA(mem.ITEM_RCV_ADDR, am.LNG),
+        inst.PLA(),
         inst.AND(0x0F, am.IMM8),
         # Mult by 2 to get the byte offset of the card in the table
         inst.ASL(mode=am.NO_ARG),
@@ -128,7 +129,7 @@ def _patch_item_delivery(rom: JPRom):
     #       Though this will be a fair bit of code.
     battery_routine: Routine = [
         # Isolate the battery index
-        inst.LDA(mem.ITEM_RCV_ADDR, am.LNG),
+        inst.PLA(),
         inst.AND(0x0F, am.IMM8),
         inst.PHX(),
         inst.TAX(),
@@ -143,7 +144,7 @@ def _patch_item_delivery(rom: JPRom):
     battery_writer = rom.reserve(len(battery_routine_assembled), "Item Delivery - Batteries")
 
     filler_routine: Routine = [
-        inst.LDA(mem.ITEM_RCV_ADDR, am.LNG),
+        inst.PLA(),
         inst.REP(0x20),
         # Check/handle first aid kits
         inst.CMP(0x30, am.IMM16),
@@ -175,17 +176,7 @@ def _patch_item_delivery(rom: JPRom):
     filler_routine_assembled = assemble.assemble(filler_routine)
     filler_writer = rom.reserve(len(filler_routine_assembled), "Item Delivery - Filler")
 
-    # This is the entry point for the AP item handling routine
-    # We start out in 8 bit accum and reg mode
-    item_routine: Routine = [
-        inst.REP(0x10),  # 16 bit index registers
-        inst.SEP(0x20),  # 8 bit accumulator
-        # Sometimes the B accumulator still has junk data in it, which can
-        # break the ID card routine.  Clear it out to prevent issues.
-        inst.LDA(0x00, am.IMM8),
-        inst.XBA(mode=am.NO_ARG),
-        inst.LDA(mem.ITEM_RCV_ADDR, am.LNG),
-        inst.BEQ("do_nothing"),  # no item to deliver
+    dispatch_routine: Routine = [
         # 0x01 is an egg
         inst.CMP(0x01, am.IMM8),
         inst.BNE("check_nerve_gas"),
@@ -223,19 +214,50 @@ def _patch_item_delivery(rom: JPRom):
         inst.BNE("end"),  # nothing after traps
         inst.JSL(rom.to_cpu_addr(trap_writer.address)),
         "end",
+        inst.RTL(),
+    ]
+    dispatch_routine_assembled = assemble.assemble(dispatch_routine)
+    dispatch_writer = rom.reserve(len(dispatch_routine_assembled), "Item Delivery - Dispatch")
+
+    # Top level entry point for the item delivery routine
+    item_routine: Routine = [
+        inst.REP(0x10),  # 16 bit index registers
+        inst.SEP(0x20),  # 8 bit accumulator
+        # Sometimes the B accumulator still has junk data in it, which can
+        # break the ID card routine.  Clear it out to prevent issues.
+        inst.LDA(0x00, am.IMM8),
+        inst.XBA(mode=am.NO_ARG),
+        # Check for new items to deliver
+        # Give priority to the local item mailbox since AP will
+        # wait until the remote mailbox is free before sending another.
+        inst.LDA(mem.LOCAL_ITEM_MAILBOX_ADDR, am.LNG),
+        inst.BEQ("check_remote"),
+        inst.PHA(),
+        # Jump to the item dispatch routine
+        inst.JSL(rom.to_cpu_addr(dispatch_writer.address), am.LNG),
+        # Clean up after item delivery
+        inst.LDA(0x00, am.IMM8),
+        inst.STA(mem.LOCAL_ITEM_MAILBOX_ADDR, am.LNG),
+        inst.BRA("end"),
+        "check_remote",
+        inst.LDA(mem.REMOTE_ITEM_MAILBOX_ADDR, am.LNG),
+        inst.BEQ("end"),
+        inst.PHA(),
+        # Jump to the item dispatch routine
+        inst.JSL(rom.to_cpu_addr(dispatch_writer.address), am.LNG),
+        # Clean up after item delivery
         # Increment the received counter
         inst.SEP(0x20),
         inst.LDA(mem.ITEM_CNT_ADDR, am.LNG),
         inst.INC(mode=am.NO_ARG),
         inst.STA(mem.ITEM_CNT_ADDR, am.LNG),
-        # Zero out the item received address to signal we're ready for another
-        inst.LDA(0, am.IMM8),
-        inst.STA(mem.ITEM_RCV_ADDR, am.LNG),
-        "do_nothing",
+        # Zero out the remote mailbox to signify we're ready for the next item
+        inst.LDA(0x00, am.IMM8),
+        inst.STA(mem.REMOTE_ITEM_MAILBOX_ADDR, am.LNG),
+        "end",
         inst.SEP(0x30),  # Back to 8 bit mode
         inst.RTL(),
     ]
-
     item_routine_assembled = assemble.assemble(item_routine)
     item_delivery_writer = rom.reserve(len(item_routine_assembled), "Item Delivery - Main")
 
@@ -246,6 +268,7 @@ def _patch_item_delivery(rom: JPRom):
     id_card_writer.write(id_card_routine_assembled)
     battery_writer.write(battery_routine_assembled)
     filler_writer.write(filler_routine_assembled)
+    dispatch_writer.write(dispatch_routine_assembled)
     item_delivery_writer.write(item_routine_assembled)
 
     # The indoor/outdoor hooks need to replace different functions since they

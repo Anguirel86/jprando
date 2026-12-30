@@ -18,11 +18,13 @@ HAS_NERVE_GAS: int = 0x0001
 DEPLOYED_NERVE_GAS: int = 0x0002
 CHECKED_NERVE_GAS_LOC: int = 0xFF00
 
-# Custom AP memory addresses for handling item delivery
-ITEM_RCV_ADDR: int = 0x7E0100
-ITEM_CNT_ADDR: int = 0x7E0101
-IN_GAME_BYTE: int = 0x7E0102
-CUSTOM_FLAGS_ADDR: int = 0x7E0103
+# Custom memory addresses for handling item delivery
+# and status for trackers/AP
+LOCAL_ITEM_MAILBOX_ADDR: int = 0x7E0100
+REMOTE_ITEM_MAILBOX_ADDR: int = 0x7E0101
+ITEM_CNT_ADDR: int = 0x7E0102
+IN_GAME_BYTE: int = 0x7E0103
+CUSTOM_FLAGS_ADDR: int = 0x7E0104
 
 CUSTOM_FLAG_WARP_BIT: int = 0x0001
 

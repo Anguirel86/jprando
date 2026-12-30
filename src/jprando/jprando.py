@@ -27,16 +27,13 @@ def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: random.Random, seed
     map_data: jpmap.MapData = jpmap.get_default_map()
     if flags.entrance_rando:
         if not jpmap.shuffle_map(map_data, rng):
-            # TODO: Additional diagnostic data
-            #       This should be rare to the point of near impossibility
-            #       based on testing across hundreds of thousands of shuffle attempts
-            raise JPRandoException("Map generation failed")
+            raise JPRandoException(f"Map generation failed. Seed: {seed}")
         entrancewriter.apply_entrance_rando(rom, map_data)
 
     # Shuffle items and handle placement
     fill = AssumedItemFill()
     if not fill.place_items(rng, map_data):
-        raise JPRandoException("Item placement failed")
+        raise JPRandoException(f"Item placement failed. Seed: {seed}")
     itemwriter.write_treasures(rom, map_data.treasure_map)
     _write_spoiler_file(seed, map_data)
 

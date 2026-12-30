@@ -1,5 +1,5 @@
 from enum import StrEnum, auto
-from typing import Final, TypeAlias
+from typing import Final
 
 
 class IDCard(StrEnum):
@@ -39,7 +39,7 @@ class Trap(StrEnum):
     SHOCK_TRAP = auto()
 
 
-Treasure: TypeAlias = IDCard | Battery | Item | Filler | Trap | None  # noqa: UP040
+type Treasure = IDCard | Battery | Item | Filler | Trap | None
 
 
 def _encode_items() -> dict[Treasure, int]:
