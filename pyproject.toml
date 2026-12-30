@@ -38,7 +38,7 @@ jprando-gen-toml = "jprando.options.options:main"
 
 [tool.ruff]
 line-length = 120
-target-version = "py312"  # Match your project's Python version
+target-version = "py312"
 extend-exclude = [
     "src/jprando/asm/*",
 ]

@@ -207,7 +207,6 @@ class JPFlags:
         metadata={"help": "Number of raptor eggs required to beat the game", "min": 0, "max": 18},
     )
     entrance_rando: bool = field(default=False, metadata={"help": "Apply overworld entrance randomization"})
-    multiworld: bool = field(default=False, metadata={"help": "Apply Archipelago multiworld patches"})
     qol_flags: QoLFlags = field(default_factory=QoLFlags)
 
     def validate(self) -> bool:
