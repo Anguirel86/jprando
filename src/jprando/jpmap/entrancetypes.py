@@ -179,7 +179,7 @@ class JPRegion(StrEnum):
 
     ### Building regions in OW raptor nest region
     RAPTOR_NEST_NORTH = "Raptor Nest North"
-    RAPTOR_NEST_SOUTH = "Raptor Nest South"
+    RAPTOR_NEST_EAST = "Raptor Nest East"
     # The inner room where nerve gas gets deployed
     # Physically accessible as soon as the nest is available,
     # but you need to have collected the nerve gas and cleared

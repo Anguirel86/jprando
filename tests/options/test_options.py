@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
+from typing import ClassVar
 
 from jprando.options.options import (
     JPFlags,
@@ -293,6 +294,8 @@ class TestExtractArgsValidation(unittest.TestCase):
         @dataclass
         class UnsupportedFlags:
             unsupported_field: float = 1.5
+
+            group_title: ClassVar[str] = "Unsupported Flags"
 
             def validate(self) -> bool:
                 return True

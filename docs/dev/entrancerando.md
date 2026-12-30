@@ -18,7 +18,8 @@ The world is modeled as a directed graph (`MapData`) starting at `JPRegion.OW_SO
 * **Connectors (`Connector`):** Directed edges between `MapNode`s categorized by `ConnectorType`:
   * `BUILDING`: External doors bridging overworld regions and interior entry levels. These are the connectors shuffled by entrance randomization.
   * `ELEVATOR`: Floor-to-floor transitions inside buildings (currently static).
-  * `STATIC`: Overworld gates, dark rooms, and keycard-locked doors (never shuffled).
+  * `TERMINAL`: Represents access to a computer terminal (currently static).
+  * `STATIC`: Overworld gates and doors within a single floor of a building (never shuffled).
 * **Coupled Reversibility:** When `_connect_nodes()` initializes the graph, any `Connector` marked `reversible=True` automatically generates an inverse `Connector` on `to_node` and cross-links the pair via `linked_exit`. One-way transitions—such as doors requiring an ID card to enter from one side (`VISITOR_CENTER_ENTRY` → `STAFF_ELEVATOR`, `RAPTOR_PEN_B2` → `RAPTOR_ENTRY`) or the one-way elevator requirement from `VISITOR_CENTER_B1` to `RAPTOR_PEN_B2_RAPTOR_ENTRY`—are modeled as explicit `reversible=False` edges.
 * **Access Rules (`Rules`):** Represented in Disjunctive Normal Form (`list[list[Reward]]`), where an outer list represents **OR** branches and an inner list represents **AND** requirements (e.g., `[[Battery.SHIP, Event.DESTROY_RAPTOR_NEST]]`). `None` or an empty list indicates unrestricted access.
 
@@ -28,7 +29,7 @@ Entrance randomization and item placement validation rely on a breadth-first gra
 
 1. **Entrance Shuffle (`shuffle_map`):**
    * Collects all `ConnectorType.BUILDING` exits from the five overworld regions, detaches their `linked_exit` return connectors, shuffles the target interior `MapNode` list, and rebuilds the coupled reverse edges.
-   * Runs `sweep_map()` assuming **full inventory** (all batteries, ID cards, and eggs) to verify that the shuffled topology has zero unreachable nodes (`len(unreachable_nodes) == 0`), retrying up to `max_attempts` (default `100`) if a softlocked layout is generated (for example, isolating the Visitor Center Roof without a path out).
+   * Runs `sweep_map()` assuming **full inventory** (all batteries and ID cards) to verify that the shuffled topology has zero unreachable nodes (`len(unreachable_nodes) == 0`), retrying up to `max_attempts` (default `100`) if a softlocked layout is generated (for example, isolating the Visitor Center Roof without a path out).
 2. **Full-Seed Validation (`validate_map`):**
    * After items are placed into `treasure_map`, runs `sweep_map()` starting from an **empty inventory** (`[]`).
    * Because every `Location` and `Event` is granted unconditionally upon reaching its parent `MapNode`, verifying that `unreachable_nodes` is empty guarantees **100% region traversal and 100% item collection**.
@@ -59,21 +60,22 @@ Entrance randomization and item placement validation rely on a breadth-first gra
 
 ## ROM Patching (`entrancewriter.py`)
 
-In vanilla *Jurassic Park*, transitions between the overworld and indoor buildings are driven by two ROM lookup tables:
+In vanilla *Jurassic Park*, transitions between the overworld and indoor buildings are driven by two ROM lookup tables, modeled in `entrancewriter.py` as packed `ctypes.LittleEndianStructure` records:
 
-| Table | ROM Address | Entry Size | Layout & Purpose |
+| Table (Symbol Name) | ROM Address | Record Struct & Size | Layout & Purpose |
 | :--- | :---: | :---: | :--- |
-| **Building Map ID Table** | `0x8903` | 4 bytes | Indexed by `building_table_idxs`. The upper 2 bytes (`+2`, little-endian) store the destination indoor **Map ID** loaded when entering the building door. |
-| **Overworld Exit Coordinate Table** | `0x893F` | 8 bytes | Indexed by `COORD_IDX_TABLE[map_id]`. Stores the overworld **X** (`+0`), **Y** (`+2`), and **Z / elevation** (`+4`) coordinates (each 16-bit little-endian) where the player spawns when exiting that indoor map. |
+| **Entrance Table** (`"Entrance Table"`) | `0x8903` (15 entries, 60 bytes) | `EntranceTableRecord` (4 bytes) | Indexed by `building_table_idxs`. Stores the overworld `chunk_id` (`+0`, `uint16`) and destination indoor `map_id` (`+2`, `uint16`) loaded when entering a building door. |
+| **Coord Table** (`"Coord Table"`) | `0x893F` (13 entries, 104 bytes) | `CoordTableRecord` (8 bytes) | Indexed by `COORD_IDX_TABLE[map_id]`. Stores the overworld `x_coord` (`+0`), `y_coord` (`+2`), and `z_coord` / elevation (`+4`), followed by a `sentinel` (`+6`) field (each `uint16`), determining where the player spawns when exiting that indoor map. |
 
-### Patching Flow
+### Patching & Spoiler Flow
 
-When `apply_entrance_rando()` runs, it collects all `ConnectorType.BUILDING` exits across the five overworld regions and updates both tables for each shuffled connection:
-
-1. **Redirect Building Entry:** Looks up the overworld entrance's `building_table_idxs` from `ENTRANCE_DATA` and overwrites bytes `+2..+3` of its entry in the **Building Map ID Table** (`0x8903`) with the target interior node's `map_id`.
-2. **Pair Overworld Exit Coordinates:** Looks up `coord_idx` for that target `map_id` via `COORD_IDX_TABLE` and writes the overworld entrance's `(X, Y, Z)` coordinates into the **Overworld Exit Coordinate Table** (`0x893F`), ensuring that exiting the interior drops the player back outside the paired overworld door.
+* **Symbol Registration & Bounded Region Access:** `apply_entrance_rando()` registers `"Entrance Table"` (`0x8903`) and `"Coord Table"` (`0x893F`) on `rom.symbols` and retrieves bounded region views via `rom.get_region()`. Record mutations are performed through the `edit_record()` context manager rather than raw byte-offset writes, preventing out-of-bounds edits and handling little-endian serialization automatically.
+* **Redirecting Building Entries:** Using `_get_outdoor_entrances()`, `apply_entrance_rando()` iterates over all `ConnectorType.BUILDING` exits across the five overworld regions. For each entrance, it loops over every index in `entr_data.building_table_idxs`-ensuring doors that straddle overworld map chunk boundaries (such as the Visitor Center and Raptor Nest entrances) have all corresponding `EntranceTableRecord` entries updated with the target interior's `map_id`.
+* **Pairing Overworld Exit Coordinates:** For the same target `map_id`, `apply_entrance_rando()` looks up `coord_idx` via `COORD_IDX_TABLE` and updates `x_coord`, `y_coord`, and `z_coord` in the corresponding `CoordTableRecord` (preserving the `sentinel` field), ensuring that exiting the interior returns the player outside the paired overworld doorway.
+* **Spoiler Log Generation (`write_entrance_spoilers`):** Writes a human-readable mapping of each overworld entrance to its shuffled destination node (`<Entrance Name> -> <Destination Node>`) to the spoiler output stream.
 
 ## Future Work
 
 * **Elevator Shuffle:** Currently, interior elevators (`ConnectorType.ELEVATOR`) are modeled as static edges connecting two floors. Supporting multi-floor elevator randomization will require redefining elevators as dedicated hub `MapNode`s with multiple floor connectors, alongside a dual-stage shuffle routine that shuffles building entrances and interior elevator networks without introducing softlocks (such as locking `Event.CLEAR_SHIP` behind unreachable Ship sublevels).
 * **Randomized Starting Location:** The graph model already tracks `MapData.start` dynamically rather than hardcoding `OW_SOUTH_REGION`. Implementing randomized starting spawns will require adding a lookup table of valid overworld spawn coordinates `(X, Y, Z)` and updating `MapData.start` during map generation before running reachability validation.
+* **Randomized Computer Terminals:** Terminals are already part of the map structure with their own connector type(`ConnectorType.TERMINAL`).  An additional shuffle stage can be added to shuffle these terminal locations.

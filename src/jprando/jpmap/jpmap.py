@@ -278,8 +278,8 @@ def _get_default_map_nodes() -> MapNodes:
         JPRegion.RAPTOR_NEST_NORTH: MapNode(
             JPRegion.RAPTOR_NEST_NORTH, None, None, False, MapId.RAPTOR_NEST_NORTH_ENTRANCE
         ),
-        JPRegion.RAPTOR_NEST_SOUTH: MapNode(
-            JPRegion.RAPTOR_NEST_SOUTH, None, None, False, MapId.RAPTOR_NEST_EAST_ENTRANCE
+        JPRegion.RAPTOR_NEST_EAST: MapNode(
+            JPRegion.RAPTOR_NEST_EAST, None, None, False, MapId.RAPTOR_NEST_EAST_ENTRANCE
         ),
         #   - Physically accessible as soon as the nest is open
         #     but logically requires nerve gas to be collected and
@@ -452,7 +452,7 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             OWEntrance.RAPTOR_NEST_EAST_ENTRANCE,
             ConnectorType.BUILDING,
             nodes[JPRegion.OW_RAPTOR_NEST_REGION],
-            nodes[JPRegion.RAPTOR_NEST_SOUTH],
+            nodes[JPRegion.RAPTOR_NEST_EAST],
             _REVERSIBLE,
             _NULL_ACCESS_RULE,
         ),
@@ -864,7 +864,7 @@ def _get_default_connectors(nodes: MapNodes) -> Connectors:
             "Raptor Nest Link",
             ConnectorType.STATIC,
             nodes[JPRegion.RAPTOR_NEST_NORTH],
-            nodes[JPRegion.RAPTOR_NEST_SOUTH],
+            nodes[JPRegion.RAPTOR_NEST_EAST],
             _REVERSIBLE,
             _NULL_ACCESS_RULE,
         ),

@@ -1,5 +1,5 @@
 import ctypes
-from typing import final
+from typing import TextIO, final
 
 from jprando.jpmap.entrancetypes import (
     COORD_IDX_TABLE,
@@ -43,6 +43,39 @@ assert ctypes.sizeof(CoordTableRecord) == 8
 assert ctypes.sizeof(EntranceTableRecord) == 4
 
 
+def _get_outdoor_entrances(map_data: MapData) -> Connectors:
+    """
+    Get a list of all outdoor building connectors.
+    """
+    outdoor_regions: list[JPRegion] = [
+        JPRegion.OW_SOUTH_REGION,
+        JPRegion.OW_CENTRAL_REGION,
+        JPRegion.OW_NORTHWEST_REGION,
+        JPRegion.OW_RAPTOR_NEST_REGION,
+        JPRegion.OW_VISITOR_CENTER_ROOF,
+    ]
+
+    # Build up a list of all outdoor exits
+    outdoor_entrances: Connectors = []
+    for region in outdoor_regions:
+        for exit in map_data.nodes[region].exits:
+            if exit.type == ConnectorType.BUILDING:
+                outdoor_entrances.append(exit)
+
+    return outdoor_entrances
+
+
+def write_entrance_spoilers(spoilers: TextIO, map_data: MapData) -> None:
+    """
+    Write entrance related spoiler data to the provided spoiler log file.
+    """
+    connectors = _get_outdoor_entrances(map_data)
+    _ = spoilers.write("\nEntrances:\n")
+    for conn in connectors:
+        name = conn.name.replace("_", " ").title()
+        _ = spoilers.write(f"{name:<30} -> {conn.to_node.name}\n")
+
+
 def apply_entrance_rando(rom: JPRom, map_data: MapData):
     """
     Apply entrance rando for building entrances.
@@ -56,20 +89,8 @@ def apply_entrance_rando(rom: JPRom, map_data: MapData):
     entrance_table = rom.get_region("Entrance Table")
     coord_table = rom.get_region("Coord Table")
 
-    outdoor_regions: list[JPRegion] = [
-        JPRegion.OW_SOUTH_REGION,
-        JPRegion.OW_CENTRAL_REGION,
-        JPRegion.OW_NORTHWEST_REGION,
-        JPRegion.OW_RAPTOR_NEST_REGION,
-        JPRegion.OW_VISITOR_CENTER_ROOF,
-    ]
-
     # Build up a list of all outdoor exits
-    outdoor_exits: Connectors = []
-    for region in outdoor_regions:
-        for exit in map_data.nodes[region].exits:
-            if exit.type == ConnectorType.BUILDING:
-                outdoor_exits.append(exit)
+    outdoor_exits: Connectors = _get_outdoor_entrances(map_data)
 
     for conn in outdoor_exits:
         entr_data = ENTRANCE_DATA[OWEntrance(conn.name)]

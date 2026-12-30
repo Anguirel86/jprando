@@ -1,0 +1,119 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Lint, Typecheck & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run Ruff
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Run basedpyright
+        run: basedpyright
+
+      - name: Run pytest
+        run: pytest
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: jprando-windows-x64
+            exe_name: jprando.exe
+          - os: ubuntu-24.04
+            artifact_name: jprando-linux-x64
+            exe_name: jprando
+          - os: macos-latest
+            artifact_name: jprando-macos-arm64
+            exe_name: jprando
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install tkinter on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk
+
+      - name: Install JPRando and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install . pyinstaller
+
+      - name: Build standalone executable
+        run: |
+          pyinstaller --onefile --collect-data jprando --name jprando src/jprando/__main__.py
+
+      - name: Smoke test CLI executable
+        shell: bash
+        run: ./dist/${{ matrix.exe_name }} --help
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          mkdir -p release_pkg
+          cp dist/${{ matrix.exe_name }} release_pkg/
+          cp README.md release_pkg/
+          cp LICENSE* release_pkg/ 2>/dev/null || true
+          python -m zipfile -c ${{ matrix.artifact_name }}.zip release_pkg/.
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_name }}.zip
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: artifacts/*.zip

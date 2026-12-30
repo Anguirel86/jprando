@@ -1,16 +1,11 @@
 import argparse
 import io
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import Field, dataclass, field, fields, is_dataclass
 from enum import Enum, auto
 from pathlib import Path
-from typing import ClassVar, Protocol, TypeGuard, cast
-
-# Type Checking Note:
-# Because this class dynamically builds options from dataclasses, there are a number of
-# cases where the static type checker reports things like Any as a return type.  These
-# are being suppressed for now.
+from typing import ClassVar, Literal, Protocol, TypeGuard, cast
 
 
 class OptionsException(Exception):
@@ -37,72 +32,13 @@ class TimMode(Enum):
     UNHINGED = auto()
 
 
-@dataclass
-class QoLFlags:
-    """
-    Quality of life options
-    """
-
-    passive_health_regen: bool = field(default=False, metadata={"help": "Enable slow, passive health regen"})
-    infinite_lives: bool = field(default=False, metadata={"help": "Grant infinite lives, no game overs"})
-    infinite_cattle_prod: bool = field(default=False, metadata={"help": "Cattle prod battery never runs out"})
-    infinite_ammo: bool = field(default=False, metadata={"help": "Primary and secondary weapons never run out of ammo"})
-    linked_gates: bool = field(default=False, metadata={"help": "Opening one overworld gate opens them all"})
-    warp_home: bool = field(
-        default=False,
-        metadata={"help": "Hold start and press select to warp back to the start or the building entrance when inside"},
-    )
-
-    def validate(self) -> bool:
-        # All bools, nothing to validate
-        return True
-
-
-@dataclass
-class JPFlags:
-    """
-    Collection of flags/settings for JPRando
-
-    NOTE: All option (field) names must be unique across all subgroups
-    """
-
-    eggs_required: int = field(
-        default=18,
-        metadata={"help": "Number of raptor eggs required to beat the game", "min": 0, "max": 18},
-    )
-    entrance_rando: bool = field(default=False, metadata={"help": "Apply overworld entrance randomization"})
-    multiworld: bool = field(default=False, metadata={"help": "Apply Archipelago multiworld patches"})
-    qol_flags: QoLFlags = field(default_factory=QoLFlags)
-
-    def validate(self) -> bool:
-        """
-        Validate user settings.
-        """
-        # The only setting that actually need validation is the egg count.
-        # TODO: Switch this to use the field metadata
-        if self.eggs_required < 0 or self.eggs_required > 18:
-            raise OptionsException(f"Invalid egg count ({self.eggs_required}). Valid values: [0 - 18]")
-        return True
-
-
-@dataclass
-class CLIArgs:
-    """
-    Container for top-level CLI arguments outside JPFlags.
-    """
-
-    input_file: str | None = None
-    output_file: str | None = None
-    settings_file: str | None = None
-    seed: str | None = None
-
-
 class OptionDataclassType(Protocol):
     """
     Protocol for typehinting options dataclasses
     """
 
     __dataclass_fields__: ClassVar[dict[str, Field[object]]]
+    group_title: ClassVar[str]
 
     def validate(self) -> bool: ...
 
@@ -117,8 +53,180 @@ def _get_help_text(f: Field[object]) -> str:
     return raw_help if isinstance(raw_help, str) else ""
 
 
+def _get_int_meta(f: Field[object], key: str) -> int | None:
+    metadata = cast(Mapping[str, object], f.metadata)
+    val = metadata.get(key)
+    return val if isinstance(val, int) and not isinstance(val, bool) else None
+
+
 def _get_field_value(obj: OptionDataclassType, field_name: str) -> object:
     return cast(object, getattr(obj, field_name))
+
+
+@dataclass(frozen=True)
+class OptionFieldSpec:
+    """
+    Strictly typed metadata describing a single leaf option field.
+    """
+
+    target: OptionDataclassType
+    name: str
+    cli_name: str
+    group: str
+    group_title: str
+    kind: Literal["bool", "int", "enum"]
+    default: bool | int | Enum
+    help_text: str = ""
+    min_val: int | None = None
+    max_val: int | None = None
+    enum_type: type[Enum] | None = None
+
+    def get_value(self) -> bool | int | Enum:
+        raw = cast(object, getattr(self.target, self.name))
+        if isinstance(raw, (bool, int, Enum)):
+            return raw
+        raise OptionsException(f"Unexpected value type for {self.name}: {type(raw).__name__}")
+
+    def set_value(self, value: bool | int | Enum) -> None:
+        setattr(self.target, self.name, value)
+
+
+def iter_option_fields(obj: OptionDataclassType) -> Iterator[OptionFieldSpec]:
+    """
+    Recursively yield strictly typed descriptors for every leaf option
+    across `obj` and any nested OptionDataclassType subgroups.
+    """
+    group_name = type(obj).__name__
+    group_title = obj.group_title
+
+    for f in fields(obj):
+        field_type = cast(object, f.type)
+        current_val = _get_field_value(obj, f.name)
+
+        if _is_option_dataclass(current_val):
+            yield from iter_option_fields(current_val)
+            continue
+
+        help_text = _get_help_text(f)
+        cli_name = f.name.replace("_", "-")
+
+        if field_type is bool and isinstance(current_val, bool):
+            yield OptionFieldSpec(
+                target=obj,
+                name=f.name,
+                cli_name=cli_name,
+                group=group_name,
+                group_title=group_title,
+                kind="bool",
+                default=current_val,
+                help_text=help_text,
+            )
+        elif field_type is int and isinstance(current_val, int) and not isinstance(current_val, bool):
+            yield OptionFieldSpec(
+                target=obj,
+                name=f.name,
+                cli_name=cli_name,
+                group=group_name,
+                group_title=group_title,
+                kind="int",
+                default=current_val,
+                help_text=help_text,
+                min_val=_get_int_meta(f, "min"),
+                max_val=_get_int_meta(f, "max"),
+            )
+        elif isinstance(field_type, type) and issubclass(field_type, Enum) and isinstance(current_val, Enum):
+            yield OptionFieldSpec(
+                target=obj,
+                name=f.name,
+                cli_name=cli_name,
+                group=group_name,
+                group_title=group_title,
+                kind="enum",
+                default=current_val,
+                help_text=help_text,
+                enum_type=field_type,
+            )
+        else:
+            raise OptionsException(f"Invalid or unsupported field type for {f.name}: {field_type}")
+
+
+def _validate_option_bounds(obj: OptionDataclassType) -> bool:
+    """
+    Validate all integer option fields against their declared `min` and `max` metadata.
+    """
+    for spec in iter_option_fields(obj):
+        if spec.kind != "int":
+            continue
+
+        val = _get_field_value(spec.target, spec.name)
+        if not isinstance(val, int) or isinstance(val, bool):
+            raise OptionsException(f"Expected int for {spec.name} but got {type(val).__name__}")
+
+        if (spec.min_val is not None and val < spec.min_val) or (spec.max_val is not None and val > spec.max_val):
+            low = spec.min_val if spec.min_val is not None else "-inf"
+            high = spec.max_val if spec.max_val is not None else "inf"
+            raise OptionsException(f"Invalid value for {spec.name} ({val}). Valid values: [{low} - {high}]")
+
+    return True
+
+
+@dataclass
+class QoLFlags:
+    """
+    Quality of life options
+    """
+
+    group_title: ClassVar[str] = "Quality of Life Options"
+
+    passive_health_regen: bool = field(default=False, metadata={"help": "Enable slow, passive health regen"})
+    infinite_lives: bool = field(default=False, metadata={"help": "Grant infinite lives, no game overs"})
+    infinite_cattle_prod: bool = field(default=False, metadata={"help": "Cattle prod battery never runs out"})
+    infinite_ammo: bool = field(default=False, metadata={"help": "Primary and secondary weapons never run out of ammo"})
+    linked_gates: bool = field(default=False, metadata={"help": "Opening one overworld gate opens them all"})
+    warp_home: bool = field(
+        default=False,
+        metadata={"help": "Hold start and press select to warp back to the start or the building entrance when inside"},
+    )
+
+    def validate(self) -> bool:
+        return _validate_option_bounds(self)
+
+
+@dataclass
+class JPFlags:
+    """
+    General options
+
+    NOTE: All option (field) names must be unique across all subgroups
+    """
+
+    group_title: ClassVar[str] = "General Options"
+
+    eggs_required: int = field(
+        default=18,
+        metadata={"help": "Number of raptor eggs required to beat the game", "min": 0, "max": 18},
+    )
+    entrance_rando: bool = field(default=False, metadata={"help": "Apply overworld entrance randomization"})
+    multiworld: bool = field(default=False, metadata={"help": "Apply Archipelago multiworld patches"})
+    qol_flags: QoLFlags = field(default_factory=QoLFlags)
+
+    def validate(self) -> bool:
+        """
+        Validate user settings.
+        """
+        return _validate_option_bounds(self)
+
+
+@dataclass
+class CLIArgs:
+    """
+    Container for top-level CLI arguments outside JPFlags.
+    """
+
+    input_file: str | None = None
+    output_file: str | None = None
+    settings_file: str | None = None
+    seed: str | None = None
 
 
 def get_arg_parser() -> argparse.ArgumentParser:
@@ -139,85 +247,56 @@ def get_arg_parser() -> argparse.ArgumentParser:
     )
     _ = parser.add_argument("--seed", help="RNG seed value", type=str, default=argparse.SUPPRESS)
 
-    def _build_args(target_parser: argparse.ArgumentParser, obj: OptionDataclassType) -> None:
-        """
-        Extract arguments from the given dataclass and set them in the
-        provided ArgumentParser instance.
-        """
-        for f in fields(obj):
-            name = f.name.replace("_", "-")
-            help_text = _get_help_text(f)
-            field_type = cast(object, f.type)
-            nested_val = _get_field_value(obj, f.name)
+    for spec in iter_option_fields(JPFlags()):
+        if spec.kind == "int":
+            _ = parser.add_argument(f"--{spec.cli_name}", help=spec.help_text, type=int, default=argparse.SUPPRESS)
+        elif spec.kind == "bool":
+            _ = parser.add_argument(
+                f"--{spec.cli_name}", help=spec.help_text, action=argparse.BooleanOptionalAction, default=None
+            )
+        elif spec.kind == "enum" and spec.enum_type is not None:
+            _ = parser.add_argument(
+                f"--{spec.cli_name}",
+                help=spec.help_text,
+                default=argparse.SUPPRESS,
+                choices=[e.name.lower() for e in spec.enum_type],
+            )
 
-            if field_type is int:
-                _ = target_parser.add_argument(f"--{name}", help=help_text, type=int, default=argparse.SUPPRESS)
-            elif field_type is bool:
-                _ = target_parser.add_argument(
-                    f"--{name}", help=help_text, action=argparse.BooleanOptionalAction, default=None
-                )
-            elif isinstance(field_type, type) and issubclass(field_type, Enum):
-                _ = target_parser.add_argument(
-                    f"--{name}",
-                    help=help_text,
-                    default=argparse.SUPPRESS,
-                    choices=[e.name.lower() for e in field_type],
-                )
-            elif _is_option_dataclass(nested_val):
-                _build_args(target_parser, nested_val)
-
-    _build_args(parser, JPFlags())
     return parser
 
 
 def _extract_args(obj: OptionDataclassType, settings: Mapping[str, object]) -> bool:
     """
-    Loop over fields in the object and try to extract the argument/setting
-    data from the settings dictionary.
+    Loop over option fields and extract the argument/setting data from
+    the settings dictionary onto each target dataclass instance.
     """
-    for f in fields(obj):
-        field_type = cast(object, f.type)
-        nested_val = _get_field_value(obj, f.name)
-
-        # Handle nested dataclasses
-        if _is_option_dataclass(nested_val):
-            if not _extract_args(nested_val, settings):
-                return False
+    for spec in iter_option_fields(obj):
+        if spec.name not in settings:
             continue
 
-        # Setting isn't specified, skip it and move on, it will get its default value.
-        if f.name not in settings:
-            continue
+        value = settings[spec.name]
 
-        value = settings[f.name]
-
-        if field_type is bool:
+        if spec.kind == "bool":
             if value is None:
-                # Defaults to None if not provided
                 continue
-
             if not isinstance(value, bool):
-                raise OptionsException(f"Expected bool for {f.name} but got {type(value).__name__}")
-            setattr(obj, f.name, value)
+                raise OptionsException(f"Expected bool for {spec.name} but got {type(value).__name__}")
+            setattr(spec.target, spec.name, value)
 
-        elif field_type is int:
+        elif spec.kind == "int":
             # Explicitly exclude bools since they are a subclass of int
             if not isinstance(value, int) or isinstance(value, bool):
-                raise OptionsException(f"Expected int for {f.name} but got {type(value).__name__}")
-            setattr(obj, f.name, value)
+                raise OptionsException(f"Expected int for {spec.name} but got {type(value).__name__}")
+            setattr(spec.target, spec.name, value)
 
-        elif isinstance(field_type, type) and issubclass(field_type, Enum):
+        elif spec.kind == "enum" and spec.enum_type is not None:
             if not isinstance(value, str):
-                raise OptionsException(f"Expected str for enum {f.name} but got {type(value).__name__}")
+                raise OptionsException(f"Expected str for enum {spec.name} but got {type(value).__name__}")
             try:
-                setattr(obj, f.name, field_type[value.upper()])
+                setattr(spec.target, spec.name, spec.enum_type[value.upper()])
             except KeyError as e:
-                raise OptionsException(f"Invalid enum value for {f.name}: {value}") from e
+                raise OptionsException(f"Invalid enum value for {spec.name}: {value}") from e
 
-        else:
-            raise OptionsException(f"Invalid field type: {field_type}")
-
-    # Run the object's options validation routine to make sure all values are good.
     return obj.validate()
 
 
@@ -226,18 +305,7 @@ def _get_option_names(obj: OptionDataclassType) -> set[str]:
     Get a set containing all option names. This is used to detect
     invalid fields in the input settings.
     """
-    names: set[str] = set()
-
-    for f in fields(obj):
-        field_type = cast(object, f.type)
-        nested_val = _get_field_value(obj, f.name)
-
-        if _is_option_dataclass(nested_val):
-            names.update(_get_option_names(nested_val))
-        elif field_type is int or field_type is bool or (isinstance(field_type, type) and issubclass(field_type, Enum)):
-            names.add(f.name)
-
-    return names
+    return {spec.name for spec in iter_option_fields(obj)}
 
 
 def _validate_settings(obj: OptionDataclassType, settings: Mapping[str, object]) -> None:
@@ -282,7 +350,7 @@ def to_flag_data(args: argparse.Namespace, flags: JPFlags) -> CLIArgs:
     )
 
 
-def parse_settings_file(file_path: str | Path, flags: JPFlags):
+def parse_settings_file(file_path: str | Path, flags: JPFlags) -> None:
     """
     Parse a settings file into JP flags.
 
@@ -320,45 +388,26 @@ def parse_cli_args(argv: list[str] | None = None) -> tuple[CLIArgs, JPFlags]:
     return cli_args, flags
 
 
-def create_default_settings_file() -> None:
+def create_default_settings_file(output_path: str | Path = "./settings.toml") -> None:
     """
     Helper utility to generate a default toml settings file from the rando options.
-
-    Manually write the toml fields and help text. The settings data is simple enough
-    that introducing a new dependency on a toml writer just for this small utility is
-    kind of a waste.
     """
     buffer = io.StringIO()
 
-    def _get_options_data(obj: OptionDataclassType) -> None:
-        """
-        Get the options data from the dataclass and write it to the buffer in toml format.
-        """
-        for f in fields(obj):
-            help_text = _get_help_text(f)
-            field_type = cast(object, f.type)
-            default_val = cast(object, f.default)
-            nested_val = _get_field_value(obj, f.name)
+    for spec in iter_option_fields(JPFlags()):
+        _ = buffer.write(f"# {spec.help_text}\n")
+        if spec.kind == "int":
+            _ = buffer.write(f"{spec.name} = {spec.default}\n\n")
+        elif spec.kind == "bool" and isinstance(spec.default, bool):
+            _ = buffer.write(f"{spec.name} = {str(spec.default).lower()}\n\n")
+        elif spec.kind == "enum" and isinstance(spec.default, Enum):
+            _ = buffer.write(f'{spec.name} = "{spec.default.name.lower()}"\n\n')
 
-            if field_type is int and isinstance(default_val, int):
-                _ = buffer.write(f"# {help_text}\n")
-                _ = buffer.write(f"{f.name} = {default_val}\n\n")
-            elif field_type is bool and isinstance(default_val, bool):
-                _ = buffer.write(f"# {help_text}\n")
-                _ = buffer.write(f"{f.name} = {str(default_val).lower()}\n\n")
-            elif isinstance(default_val, Enum):
-                _ = buffer.write(f"# {help_text}\n")
-                _ = buffer.write(f'{f.name} = "{default_val.name.lower()}"\n\n')
-            elif _is_option_dataclass(nested_val):
-                _get_options_data(nested_val)
-
-    flags = JPFlags()
-    _get_options_data(flags)
-    with open("./settings.toml", "w", encoding="utf-8") as file:
+    with open(output_path, "w", encoding="utf-8") as file:
         _ = file.write(buffer.getvalue())
 
 
-def main():
+def main() -> None:
     """
     Small helper main.  Eventually this could move into a tool or utility
     outside of this file.

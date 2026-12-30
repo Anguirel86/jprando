@@ -1,4 +1,5 @@
 import random
+import sys
 
 from jprando.items import itemwriter
 from jprando.items.itemfill import AssumedItemFill
@@ -12,7 +13,7 @@ class JPRandoException(Exception):
     pass
 
 
-def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: random.Random, seed: str | int):
+def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: random.Random, seed: str | int) -> None:
     """
     Apply the requested patches to the provided JP ROM.
 
@@ -40,7 +41,7 @@ def patch_rom(flags: options.JPFlags, rom: jprom.JPRom, rng: random.Random, seed
     _write_spoiler_file(seed, map_data)
 
 
-def _write_spoiler_file(seed: str | int, map_data: jpmap.MapData):
+def _write_spoiler_file(seed: str | int, map_data: jpmap.MapData) -> None:
     """
     Write a spoiler log for this seed.
 
@@ -52,36 +53,50 @@ def _write_spoiler_file(seed: str | int, map_data: jpmap.MapData):
         _ = file.write("Item Placement:\n")
         for loc, treasure in map_data.treasure_map.items():
             _ = file.write(f"{loc:<30}: {treasure}\n")
-        # TODO: Write entrance rando stuff
+
+        entrancewriter.write_entrance_spoilers(file, map_data)
 
 
-def main():
+def generate(args: options.CLIArgs, flags: options.JPFlags) -> None:
     """
-    Randomizer main function
+    Generate a randomized game from the given args/options.
     """
-    # Parse user args
-    cli_args, flags = options.parse_cli_args()
-
     # Validate input/output files
-    if cli_args.input_file is None:
+    if args.input_file is None:
         raise options.OptionsException("You must supply an input ROM file via --input-file <path>")
-    if cli_args.output_file is None:
+    if args.output_file is None:
         raise options.OptionsException("You must supply an output file via --output-file <path>")
 
     # Create seeded RNG
-    if cli_args.seed is not None:
-        seed = cli_args.seed
+    if args.seed is not None:
+        seed = args.seed
         rng = random.Random(seed)
     else:
         seed = random.getrandbits(64)
         rng = random.Random(seed)
 
     print("Generating game...")
-    rom = jprom.JPRom(cli_args.input_file)
+    rom = jprom.JPRom(args.input_file)
     patch_rom(flags, rom, rng, seed)
-    print(f"Writing output ROM to {cli_args.output_file}...")
-    rom.write_to_file(cli_args.output_file)
+    print(f"Writing output ROM to {args.output_file}...")
+    rom.write_to_file(args.output_file)
     print("Done. Welcome to Jurassic Park!")
+
+
+def main() -> None:
+    """
+    Randomizer main function
+    """
+    if len(sys.argv) == 1:
+        # No args provided - launch the GUI
+        from jprando.gui import JPRandoGUI
+
+        app = JPRandoGUI(generate)
+        app.mainloop()
+    else:
+        # Parse user args
+        cli_args, flags = options.parse_cli_args()
+        generate(cli_args, flags)
 
 
 if __name__ == "__main__":
