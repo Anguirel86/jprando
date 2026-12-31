@@ -1,14 +1,47 @@
 from jprando.asm import assemble
 from jprando.asm import instructions as inst
+from jprando.jpmap.entrancetypes import MapId
 from jprando.patches import Routine
 from jprando.rom import memory as mem
 from jprando.rom.jprom import JPRom
 
-# TODO: Revisit this file.  Some changes may be needed after the big rework to item writing
-#       Also look into adding a separate memory address to feed the item handling  pipeline
-#       with local items to avoid potentially stepping on AP item delivery.
-
 am = inst.AddressingMode
+
+# Map battery index -> list of interior map IDs in that building
+_BUILDING_MAPS: dict[int, list[int]] = {
+    0: [
+        MapId.NORTH_UTILITY_SHED_ENTRY_LEVEL,
+        MapId.NORTH_UTILITY_SHED_SUB_LEVEL,
+    ],
+    1: [
+        MapId.RAPTOR_PEN_ENTRY_LEVEL,
+        MapId.RAPTOR_PEN_UPPER_LEVEL,
+        MapId.RAPTOR_PEN_GROUND_FLOOR,
+        MapId.RAPTOR_PEN_SUB_LEVEL_1,
+        MapId.RAPTOR_PEN_SUB_LEVEL_2,
+    ],
+    2: [
+        MapId.VISITOR_CENTER_ENTRY_LEVEL,
+        MapId.VISITOR_CENTER_FLOOR_2,
+        MapId.VISITOR_CENTER_ROOF_LEVEL,
+        MapId.VISITOR_CENTER_SUB_LEVEL,
+    ],
+    3: [
+        MapId.BEACH_UTILITY_SHED_ENTRY_LEVEL,
+        MapId.BEACH_UTILITY_SHED_SUB_LEVEL,
+    ],
+    4: [
+        MapId.NUBLAR_UTILITY_SHED_ENTRY_LEVEL,
+        MapId.NUBLAR_UTILITY_SHED_SUB_LEVEL,
+    ],
+    5: [
+        MapId.SHIP_ENTRY_LEVEL,
+        MapId.SHIP_SUB_LEVEL_1,
+        MapId.SHIP_SUB_LEVEL_2,
+        MapId.SHIP_SUB_LEVEL_3,
+        MapId.SHIP_SUB_LEVEL_4,
+    ],
+}
 
 
 def _patch_item_delivery(rom: JPRom):
@@ -36,7 +69,6 @@ def _patch_item_delivery(rom: JPRom):
     spit_trap_id = 0x40
     shock_trap_id = 0x41
     trap_routine: Routine = [
-        inst.PLA(),
         inst.REP(0x20),  # 16 bit mode
         inst.CMP(spit_trap_id, am.IMM16),
         inst.BNE("shock_trap"),
@@ -60,14 +92,14 @@ def _patch_item_delivery(rom: JPRom):
         inst.LDA(0x0250, am.IMM16),
         inst.STA(mem.OW_FORCED_ANIMATION_PTR, am.LNG),
         "end",
+        inst.SEP(0x20),
         inst.RTL(),
     ]
     trap_routine_assembled = assemble.assemble(trap_routine)
     trap_writer = rom.reserve(len(trap_routine_assembled), "Item Delivery - Traps")
 
-    # Egg handling routine
+    # Deliver an egg to the player
     egg_routine: Routine = [
-        inst.PLA(),
         inst.REP(0x20),
         # Decrement the eggs-remaining counter
         inst.LDA(mem.EGG_CNT_ADDR, am.LNG),
@@ -84,28 +116,30 @@ def _patch_item_delivery(rom: JPRom):
         "still_eggs_left",
         inst.STA(mem.EGG_CNT_ADDR, am.LNG),
         "end",
+        inst.SEP(0x20),
         inst.RTL(),
     ]
     egg_routine_assembled = assemble.assemble(egg_routine)
     egg_writer = rom.reserve(len(egg_routine_assembled), "Item Delivery - Eggs")
 
+    # Deliver the nerve gas to the player
     nerve_gas_routine: Routine = [
-        inst.PLA(),
         inst.REP(0x20),
         inst.LDA(mem.NERVE_GAS_FLAG_ADDR, am.LNG),
         inst.ORA(mem.HAS_NERVE_GAS, am.IMM16),
         inst.STA(mem.NERVE_GAS_FLAG_ADDR, am.LNG),
+        inst.SEP(0x20),
         inst.RTL(),
     ]
     nerve_gas_routine_assembled = assemble.assemble(nerve_gas_routine)
     nerve_gas_writer = rom.reserve(len(nerve_gas_routine_assembled), "Item Delivery - Nerve Gas")
 
+    # Deliver an ID card to the player
     # ID cards are 16 bit flags, but we've split them in half to denote
     # the location being checked and the item being acquired.
     # Item ID from AP will be in A.
     id_card_routine: Routine = [
         # Isolate the card index
-        inst.PLA(),
         inst.AND(0x0F, am.IMM8),
         # Mult by 2 to get the byte offset of the card in the table
         inst.ASL(mode=am.NO_ARG),
@@ -116,20 +150,75 @@ def _patch_item_delivery(rom: JPRom):
         inst.ORA(mem.HAS_ID_CARD, am.IMM16),
         inst.STA(mem.ID_TABLE_BASE, am.LNG_X),
         inst.PLX(),
+        inst.SEP(0x20),
         inst.RTL(),
     ]
     id_card_routine_assembled = assemble.assemble(id_card_routine)
     id_card_writer = rom.reserve(len(id_card_routine_assembled), "Item Delivery - ID Cards")
 
-    # TODO: With this implementation, the player will have to leave the
-    #       building and re-enter to trigger the local battery flag
-    #       at 0x7E0269.  It should be possible to use the map
-    #       indicator word at 0x7E16B5 to set this correctly if we get
-    #       a battery for the current building.
-    #       Though this will be a fair bit of code.
+    # When a battery is delivered to the player, we need to check if they are currently in
+    # the building that the battery is for.  If so, we need to set the appropriate game flag.
+    set_current_battery_routine: Routine = [
+        inst.REP(0x20),
+        inst.LDA(mem.MAP_INDICATOR, am.LNG),
+        # The overworld map is ID 0 and has no batterires associated with it.
+        inst.BNE("check_batteries"),
+        inst.BRL("end"),
+        "check_batteries",
+    ]
+
+    # Build a big "nested switch" statement to check if the battery is for the current building
+    for batt_idx, map_ids in _BUILDING_MAPS.items():
+        found_label = f"found_{batt_idx}"
+        next_label = f"check_batt_{batt_idx + 1}"
+        # Outer switch is the battery idx
+        set_current_battery_routine.extend(
+            [
+                inst.CPX(batt_idx, am.IMM16),
+                inst.BNE(next_label),
+            ]
+        )
+
+        for map_id in map_ids:
+            # Inner switch is the map IDs for each floor in this building
+            set_current_battery_routine.extend(
+                [
+                    inst.CMP(map_id, am.IMM16),
+                    inst.BEQ(found_label),
+                ]
+            )
+
+        set_current_battery_routine.extend(
+            [
+                # Not a battery for this building, jump to the end
+                inst.BRL("end"),
+                found_label,
+                inst.BRL("match_found"),
+                next_label,
+            ]
+        )
+
+    set_current_battery_routine.extend(
+        [
+            "match_found",
+            inst.LDA(0xFFFF, am.IMM16),
+            inst.STA(mem.CURRENT_BUILDING_BATTERY, am.LNG),
+            "end",
+            inst.SEP(0x20),
+            inst.RTL(),
+        ]
+    )
+    set_battery_routine_assembled = assemble.assemble(set_current_battery_routine)
+    set_battery_writer = rom.reserve(len(set_battery_routine_assembled), "Item Delivery - Set current building battery")
+
+    """
+    inst.REP(0x20),
+    inst.LDA(MAP_ID),
+    inst.CPX()
+    """
+
     battery_routine: Routine = [
         # Isolate the battery index
-        inst.PLA(),
         inst.AND(0x0F, am.IMM8),
         inst.PHX(),
         inst.TAX(),
@@ -137,6 +226,9 @@ def _patch_item_delivery(rom: JPRom):
         inst.LDA(mem.BATT_TABLE_START, am.LNG_X),
         inst.ORA(mem.HAS_BATT, am.IMM8),
         inst.STA(mem.BATT_TABLE_START, am.LNG_X),
+        # Set the current building battery flag if the player
+        # is currently in the building this battery is for.
+        inst.JSL(rom.to_cpu_addr(set_battery_writer.address)),
         inst.PLX(),
         inst.RTL(),
     ]
@@ -144,7 +236,6 @@ def _patch_item_delivery(rom: JPRom):
     battery_writer = rom.reserve(len(battery_routine_assembled), "Item Delivery - Batteries")
 
     filler_routine: Routine = [
-        inst.PLA(),
         inst.REP(0x20),
         # Check/handle first aid kits
         inst.CMP(0x30, am.IMM16),
@@ -171,6 +262,7 @@ def _patch_item_delivery(rom: JPRom):
         inst.ADC(0xA, am.IMM16),
         inst.STA(mem.SECONDARY_WEAPON_AMMO, am.LNG),
         "end",
+        inst.SEP(0x20),
         inst.RTL(),
     ]
     filler_routine_assembled = assemble.assemble(filler_routine)
@@ -191,27 +283,32 @@ def _patch_item_delivery(rom: JPRom):
         "check_id_cards",
         # Isolate the top "item type" nibble and jump to specialized
         # subroutines based on what type of item this is.
+        inst.TAY(),
         inst.AND(0xF0, am.IMM8),
         # Basically a jump table to handle different item types.
         # Items starting with 0x1X are ID cards
         inst.CMP(0x10, am.IMM8),
         inst.BNE("check_batteries"),
+        inst.TYA(),
         inst.JSL(rom.to_cpu_addr(id_card_writer.address)),
         inst.BRA("end"),
         # Items starting with 0x2X are batteries
         "check_batteries",
         inst.CMP(0x20, am.IMM8),
         inst.BNE("check_filler"),
+        inst.TYA(),
         inst.JSL(rom.to_cpu_addr(battery_writer.address)),
         inst.BRA("end"),
         "check_filler",
         inst.CMP(0x30, am.IMM8),
         inst.BNE("check_traps"),
+        inst.TYA(),
         inst.JSL(rom.to_cpu_addr(filler_writer.address)),
         inst.BRA("end"),
         "check_traps",
         inst.CMP(0x40, am.IMM8),
         inst.BNE("end"),  # nothing after traps
+        inst.TYA(),
         inst.JSL(rom.to_cpu_addr(trap_writer.address)),
         "end",
         inst.RTL(),
@@ -232,7 +329,6 @@ def _patch_item_delivery(rom: JPRom):
         # wait until the remote mailbox is free before sending another.
         inst.LDA(mem.LOCAL_ITEM_MAILBOX_ADDR, am.LNG),
         inst.BEQ("check_remote"),
-        inst.PHA(),
         # Jump to the item dispatch routine
         inst.JSL(rom.to_cpu_addr(dispatch_writer.address), am.LNG),
         # Clean up after item delivery
@@ -242,7 +338,6 @@ def _patch_item_delivery(rom: JPRom):
         "check_remote",
         inst.LDA(mem.REMOTE_ITEM_MAILBOX_ADDR, am.LNG),
         inst.BEQ("end"),
-        inst.PHA(),
         # Jump to the item dispatch routine
         inst.JSL(rom.to_cpu_addr(dispatch_writer.address), am.LNG),
         # Clean up after item delivery
@@ -267,6 +362,7 @@ def _patch_item_delivery(rom: JPRom):
     nerve_gas_writer.write(nerve_gas_routine_assembled)
     id_card_writer.write(id_card_routine_assembled)
     battery_writer.write(battery_routine_assembled)
+    set_battery_writer.write(set_battery_routine_assembled)
     filler_writer.write(filler_routine_assembled)
     dispatch_writer.write(dispatch_routine_assembled)
     item_delivery_writer.write(item_routine_assembled)

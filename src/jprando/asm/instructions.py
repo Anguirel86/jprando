@@ -259,9 +259,9 @@ def _get_argument_bytes(argument: Optional[int],
     try:
         return argument.to_bytes(num_bytes, 'little',
                                  signed=is_signed)
-    except OverflowError:
+    except OverflowError as e:
         print(argument, mode)
-        raise OverflowError
+        raise e
 
 
 class _NormalInstruction(_Instruction):

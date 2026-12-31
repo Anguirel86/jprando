@@ -279,7 +279,7 @@ def _patch_outdoor_egg_pickup(rom: JPRom) -> None:
         # Send the egg through the pipeline
         inst.SEP(0x20, am.IMM8),
         inst.LDA(encoded_egg, am.IMM8),
-        inst.STA(memory.ITEM_RCV_ADDR, am.LNG),
+        inst.STA(memory.LOCAL_ITEM_MAILBOX_ADDR, am.LNG),
         inst.REP(0x20, am.IMM8),
         # Trigger the collection sound effect
         inst.LDA(0x008F, am.IMM16),
@@ -324,7 +324,7 @@ def _patch_outdoor_battery_and_id_pickup(rom: JPRom) -> None:
         inst.TAX(),
         # The item index field has been repurposed as an encoded item ID.
         # Feed this into the generic item delivery pipeline
-        inst.STA(memory.ITEM_RCV_ADDR, am.LNG),
+        inst.STA(memory.LOCAL_ITEM_MAILBOX_ADDR, am.LNG),
         inst.REP(0x20, am.IMM8),  # Back to 16 bit accumulator mode
         # Play the ID card pickup sound effect
         inst.LDA(0x00A8, am.IMM16),
@@ -376,7 +376,7 @@ def _patch_indoor_id_card_pickup(rom: JPRom) -> None:
         inst.SEP(0x20),
         inst.LDA(rom.to_cpu_addr(card_table_sym.addr), am.LNG_X),
         inst.BEQ("end"),
-        inst.STA(memory.ITEM_RCV_ADDR, am.LNG),
+        inst.STA(memory.LOCAL_ITEM_MAILBOX_ADDR, am.LNG),
         "end",
         inst.REP(0x20),
         inst.RTL(),
@@ -438,7 +438,7 @@ def _patch_indoor_battery_pickup(rom: JPRom) -> None:
         # item delivery mailbox address.
         inst.LDA(rom.to_cpu_addr(batt_table_sym.addr), am.LNG_X),
         inst.BEQ("end"),  # TODO: Eventual special handling for APItem type?
-        inst.STA(memory.ITEM_RCV_ADDR, am.LNG),
+        inst.STA(memory.LOCAL_ITEM_MAILBOX_ADDR, am.LNG),
         "end",
         inst.REP(0x20),  # Back to 16 bit accumulator mode
         inst.RTL(),

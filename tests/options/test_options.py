@@ -30,20 +30,17 @@ class TestGetArgParser(unittest.TestCase):
         args = self.parser.parse_args(
             [
                 "--entrance-rando",
-                "--multiworld",
                 "--infinite-ammo",
             ]
         )
 
         self.assertTrue(args.entrance_rando)
-        self.assertTrue(args.multiworld)
         self.assertTrue(args.infinite_ammo)
 
     def test_boolean_arguments_default_to_none(self):
         args = self.parser.parse_args([])
 
         self.assertEqual(args.entrance_rando, None)
-        self.assertEqual(args.multiworld, None)
         self.assertEqual(args.infinite_ammo, None)
 
     def test_nested_dataclass_arguments_are_available(self):
@@ -72,14 +69,12 @@ class TestToFlagData(unittest.TestCase):
     def test_extracts_boolean_arguments(self):
         namespace = argparse.Namespace(
             entrance_rando=True,
-            multiworld=True,
         )
 
         flags = JPFlags()
         to_flag_data(namespace, flags)
 
         self.assertTrue(flags.entrance_rando)
-        self.assertTrue(flags.multiworld)
 
     def test_extracts_nested_arguments(self):
         namespace = argparse.Namespace(
@@ -132,13 +127,11 @@ eggs_required = 0
     def test_parses_boolean_settings(self):
         data = io.StringIO("""
 entrance_rando = true
-multiworld = true
 """)
         flags = JPFlags()
         parse_settings_file_data(data, flags)
 
         self.assertTrue(flags.entrance_rando)
-        self.assertTrue(flags.multiworld)
 
     def test_parses_nested_settings(self):
         data = io.StringIO("""
@@ -174,7 +167,6 @@ eggs_required =10
 
         self.assertEqual(flags.eggs_required, 10)
         self.assertFalse(flags.entrance_rando)
-        self.assertFalse(flags.multiworld)
         self.assertFalse(flags.qol_flags.infinite_ammo)
 
 
